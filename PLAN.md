@@ -39,11 +39,16 @@ Clatt's current glass (black flowing out of the notch into clear Liquid Glass, f
 12. Impatient-user pass, number audit, spoken-copy pass
 
 ## State, 2026-12-24
-Built: 1 to 5, 7 to 11, and the interface and both routes for 6. Checked in throwaway copies of the real app: wake phrase and spoken commands from recorded clips, brain replies, adding tasks, hours and corrections, a gym session with sets, a run, a reminder, the call-out, income agreed and then flagged when it changed, quitting and force quitting. Checked on the owner's screen: launch, notch, widget, microphone, the add-a-business form.
-Not yet checked with real data: Google Calendar, Notes import, CSV and web-link income, a premium or Voicebox voice, a full day of use.
+Built: 1 to 5, 7 to 12, and the interface and both routes for 6. Checked in throwaway copies of the real app: spoken commands from recorded clips, brain replies, tasks, hours and corrections, workouts, a reminder, the call-out, income by hand, from a CSV and from a web link (total recalculated separately, equal to the cent), the agreed-then-changed flag, vague and impatient requests, quitting and force quitting. Checked on the owner's screen: launch, notch, widget, microphone, the add-a-business form.
+Not yet checked with real data: Google Calendar, Notes import, a full day of use.
+
+## Decided since the brief
+- The microphone is off until the hotkey is pressed. The wake phrase only listens in hands-free mode, which is off by default.
+- The code is public. Nothing personal goes in this folder: no data, screenshots of the real screen, names or keys.
+- The voice is made from a written description in Voicebox. No recordings of anyone.
+- Order of work: everything in the original brief, then four new looks (parked in `parked/themes`) and the iPhone app, then the confirmed new features.
 
 ## Waiting on the owner (ask first)
-- Install Voicebox for the Jarvis-style voice. Until then he uses the Mac's British voice.
-- A signing certificate on this Mac, so permissions survive rebuilds.
-- Calendar connection.
+- A signing certificate on this Mac, so permissions survive rebuilds. Needed before macOS 27.3.
+- Calendar and Notes access, after the certificate.
 - Optional: Ollama and a Qwen3 model as the offline brain.

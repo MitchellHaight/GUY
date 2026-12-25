@@ -20,5 +20,9 @@ Read `PLAN.md` for the design and the rules. This file is the state of things.
 - GUY does nothing while the screen is locked. Reminders wait for the unlock.
 - Signing is ad hoc, so macOS may ask for permissions again after a rebuild. `GUY_SIGN="certificate name" ./build.sh` uses a real certificate.
 
+- AVAudioPlayerNode throws an Objective-C exception, which Swift can't catch, if the speakers drop out as it starts. `GuyCatch` turns that into a failed start, and the words stay on screen. The crash was seen once in a test and hasn't been reproduced since.
+- He never opens the microphone after coming out on his own unless hands-free is on. The hotkey answers him.
+- Slashed dates in a spreadsheet are read day first or month first according to the rest of the file. If the file can't settle it, the working says how it was read.
+
 ## Not done
 See "Waiting on the owner" in `PLAN.md`.
