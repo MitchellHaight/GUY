@@ -27,5 +27,8 @@ final class MailTests: XCTestCase {
         XCTAssertEqual(Sleep.minutes([(a, a.addingTimeInterval(4 * 3600)), (a.addingTimeInterval(3 * 3600), a.addingTimeInterval(7 * 3600)), (a.addingTimeInterval(3600), a.addingTimeInterval(7200))]), 420)
         XCTAssertNil(Sleep.minutes([])); XCTAssertNil(Sleep.minutes([(a, a.addingTimeInterval(600))])); XCTAssertEqual(Sleep.window(d).0, d.adding(-1).at(18))
     }
+    func testListeningIn() {
+        for (t, i) in [("listen in", Intent.listenIn(true)), ("listen to this video", .listenIn(true)), ("stop listening", .listenIn(false)), ("What did they just say?", .whatSaid), ("catch me up", .whatSaid)] { XCTAssertEqual(Quick.parse(t, open: [], now: Date()), i, t) }
+    }
     func testAsksForEmail() { for t in ["check my email", "Anything in my inbox?", "read my emails", "what's in my email"] { XCTAssertEqual(Quick.parse(t, open: [], now: Date()), .mail, t) } }
 }

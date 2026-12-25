@@ -13,7 +13,7 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
     var guy: Guy!, host: PhoneHost!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
-    var testDir: String?, drive: Drive?, errands: Errands?, services: Services?, arms: Hands?, look2 = HotKey(), rest: Timer?
+    var testDir: String?, drive: Drive?, errands: Errands?, services: Services?, arms: Hands?, look2 = HotKey(), over = Overhear(), rest: Timer?
     let nW: CGFloat = 780, nH: CGFloat = 760, wW: CGFloat = 460, wH: CGFloat = 850
     private var notchBody: CGFloat = 220, grab: (NSPoint, NSPoint)?, held: (id: String, from: NSPoint, was: CGSize, rect: CGRect, moved: Bool)?
 
@@ -32,13 +32,15 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
         dragged = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in self?.drag(e) ?? e }
         let make = { [weak self] (s: Stage) in guard let s2 = self else { return }; s2.arms = Hands(s2.guy, s) }; make(testDir == nil ? RealStage() : FakeStage())
         guy.linkMail(); errands = Errands(guy); services = Services(guy); NSApp.servicesProvider = services
+        guy.overheard = { [weak self] in self.flatMap { $0.over.on ? $0.over.words(300) : nil } }; guy.listenIn = { [weak self] in self?.listenIn($0) }
+        over.onStop = { [weak self] _ in MainActor.assumeIsolated { self?.guy.say("I've lost the Mac's sound, so I've stopped listening in.") } }
         guy.showMemory = { [weak self] in self?.memory() }; guy.explain = { [weak self] in self?.explain() }; guy.follow = { [weak self] in self?.follow($0) }
         look2.pressed = { [weak self] in MainActor.assumeIsolated { self?.explain() } }; _ = look2.register(14, 0x0A00)   // Option+Shift+E
         guy.onTheme = { [weak self] in self?.dress() }; dress()
         if let t = testDir { drive = Drive(self, t); drive?.watch() }
         guy.begin()
     }
-    func applicationWillTerminate(_ n: Notification) { errands?.end(); arms?.stop(quiet: true); host?.end(); guy?.end() }
+    func applicationWillTerminate(_ n: Notification) { over.stop(); errands?.end(); arms?.stop(quiet: true); host?.end(); guy?.end() }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { guy.summon(); return false }
 
     private func panel(_ w: CGFloat, _ h: CGFloat) -> FloatPanel {
@@ -169,7 +171,14 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
             still = .distantFuture; Task { if case .got(let x) = await Eyes.look(a, at: p), s.guy.following { let k = x.what.isEmpty ? "\(Int(p.x / 60)),\(Int(p.y / 60))" : x.what; if k != last { last = k; if !s.guy.out { s.guy.summon() }; s.guy.ears.stop(); s.guy.explainIt(x) } }; still = Date() }
         } }
     }
+    /// The Mac's own sound, turned into words here, until told to stop or an hour has gone.
+    func listenIn(_ on: Bool) {
+        guard on else { over.stop(); guy.say("Stopped listening in. I've forgotten what I heard."); return }
+        Task { do { try await over.start(sound: testDir == nil); guy.say("I'm following. Ask me what they just said whenever you like."); DispatchQueue.main.asyncAfter(deadline: .now() + 3600) { [weak self] in self?.over.stop() } }
+            catch { guy.say("I need Screen and System Audio Recording for that. Turn GUY on under System Settings, Privacy and Security.") } }
+    }
     @objc func flipHands() { if !guy.out { guy.summon() }; guy.hands(!guy.wakeOn) }
+    @objc func flipOver() { if !guy.out { guy.summon() }; guy.ears.stop(); listenIn(!over.on) }
     @objc func call() { guy.summon() }
     @objc func flipTop() { onTop.toggle(); widgetLevel(); widget.orderFrontRegardless() }
     @objc func flipWidget() { widget.isVisible ? widget.orderOut(nil) : widget.orderFrontRegardless() }
@@ -177,10 +186,10 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
 extension App: NSMenuDelegate {
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
-        for (t, a, on) in [("Talk to GUY  \(guy.keyLabel)", #selector(call), false), ("What's this?  ⌥⇧E", #selector(explain), false), ("Hands-free", #selector(flipHands), guy.wakeOn), ("Show the widget", #selector(flipWidget), widget.isVisible), ("Keep the widget on top", #selector(flipTop), onTop), ("Settings…", #selector(settings), false)] { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off }
-        let l = NSMenuItem(title: "Look", action: nil, keyEquivalent: ""), lm = NSMenu(); l.submenu = lm; m.insertItem(l, at: 5)
+        for (t, a, on) in [("Talk to GUY  \(guy.keyLabel)", #selector(call), false), ("What's this?  ⌥⇧E", #selector(explain), false), ("Hands-free", #selector(flipHands), guy.wakeOn), ("Listen in on what's playing", #selector(flipOver), over.on), ("Show the widget", #selector(flipWidget), widget.isVisible), ("Keep the widget on top", #selector(flipTop), onTop), ("Settings…", #selector(settings), false)] { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off }
+        let l = NSMenuItem(title: "Look", action: nil, keyEquivalent: ""), lm = NSMenu(); l.submenu = lm; m.insertItem(l, at: 6)
         for t in Theme.allCases { let i = lm.addItem(withTitle: t.title, action: #selector(pickTheme), keyEquivalent: ""); i.target = self; i.representedObject = t.rawValue; i.state = Look.theme == t ? .on : .off }
-        if Look.theme == .core, !guy.spots.isEmpty { m.insertItem(withTitle: "Put the pieces back", action: #selector(tidy), keyEquivalent: "", at: 5).target = self }
+        if Look.theme == .core, !guy.spots.isEmpty { m.insertItem(withTitle: "Put the pieces back", action: #selector(tidy), keyEquivalent: "", at: 6).target = self }
         m.addItem(.separator()); m.addItem(withTitle: "Quit GUY", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 }

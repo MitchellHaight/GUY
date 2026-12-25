@@ -56,6 +56,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var attend: () -> Bool = { false }
     var useMac: ((String) -> Bool)?
     var readMail: (() async throws -> [Letter])?, saveDraft: ((Letter, String) async throws -> Void)?, letters: [Letter] = [], lettersAt = Date.distantPast
+    var listenIn: (Bool) -> Void = { _ in }, overheard: (() -> String?)?
     var watchPage: ((String, String) -> Bool)?, handOff: ((String) -> Bool)?
     /// How far each floating piece has been moved from where it starts.
     @Published var spots: [String: CGSize] = (UserDefaults.standard.dictionary(forKey: "spots") as? [String: [Double]] ?? [:]).compactMapValues { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil }

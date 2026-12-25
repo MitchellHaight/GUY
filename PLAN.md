@@ -52,7 +52,7 @@ Not yet checked with real data: Google Calendar, Notes import, a full day of use
 ## Added after the brief (confirmed by the owner, 2026-12-24)
 Built: explain anything, hands-free, email into tasks and drafts, sleep from the iPhone, day plan and replan, stuck-task steps, brain dump, undo, hours that fill themselves in, useful or not, meeting brief, memory list, evening wrap-up, goals, bills, page watch, hand off a job, spoken music controls.
 Tested only with made-up data: hands-free (a pretend mail app), email (a pretend inbox), sleep (permission only, no real nights).
-Not built: "What did they just say?" from the Mac's sound.
+"What did they just say?" (the Mac's sound) is tested with a sound file, not with a real call.
 
 ## Hands-free, the rules in code
 - `Gate` in `Moves.swift` judges every step before it happens. It isn't a request to the model, so words on a screen can't talk past it.
