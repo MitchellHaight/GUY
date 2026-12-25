@@ -72,7 +72,7 @@ struct PhoneView: View {
         }.padding(.horizontal, 22)
     }
     private var status: String {
-        switch link.state { case .on: "Mac"; case .unpaired: "Not paired"; case .looking: link.waiting > 0 ? "\(link.waiting) to send" : "Mac away" }
+        switch link.state { case .on: "Mac"; case .unpaired: "Not paired"; case .looking: link.waiting > 0 ? "Mac away, \(link.waiting) to send" : "Mac away" }
     }
     @ViewBuilder private var speech: some View {
         VStack(spacing: 7) {
