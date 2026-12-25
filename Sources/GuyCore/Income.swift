@@ -1,9 +1,9 @@
 import Foundation
 
 /// One business's figure for a month, with the working shown.
-public struct IncomeLine: Equatable { public let business: Business; public let cents: Int?; public let working: String
+public struct IncomeLine: Codable, Equatable { public let business: Business; public let cents: Int?; public let working: String
     public init(business: Business, cents: Int?, working: String) { self.business = business; self.cents = cents; self.working = working } }
-public struct IncomeReport: Equatable {
+public struct IncomeReport: Codable, Equatable {
     /// No business has a single amount behind it, so there's nothing to agree on yet.
     public var empty: Bool { lines.allSatisfy { $0.working == "nothing logged" } }
     public let month: String; public let lines: [IncomeLine]

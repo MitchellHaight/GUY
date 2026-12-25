@@ -1,11 +1,16 @@
 import Foundation
 import SQLite3
 
-public enum Val: Equatable {
+public enum Val: Equatable, Codable, Bindable {
     case int(Int64), real(Double), text(String), null
     public var int: Int64? { if case .int(let i) = self { return i }; if case .real(let d) = self { return Int64(d) }; return nil }
     public var real: Double? { if case .real(let d) = self { return d }; if case .int(let i) = self { return Double(i) }; return nil }
     public var text: String? { if case .text(let s) = self { return s }; return nil }
+    public var val: Val { self }
+    public init(from d: Decoder) throws { let c = try d.singleValueContainer()
+        if c.decodeNil() { self = .null } else if let i = try? c.decode(Int64.self) { self = .int(i) } else if let r = try? c.decode(Double.self) { self = .real(r) } else { self = .text(try c.decode(String.self)) } }
+    public func encode(to e: Encoder) throws { var c = e.singleValueContainer()
+        switch self { case .int(let i): try c.encode(i); case .real(let r): try c.encode(r); case .text(let t): try c.encode(t); case .null: try c.encodeNil() } }
 }
 public protocol Bindable { var val: Val { get } }
 extension Int: Bindable { public var val: Val { .int(Int64(self)) } }
@@ -80,8 +85,12 @@ public final class DB {
             out.append(row)
         }
     }
+    private var depth = 0
+    /// All of it or none of it. One inside another joins the outer one.
     public func transaction(_ f: () throws -> Void) throws {
         lock.lock(); defer { lock.unlock() }
+        if depth > 0 { try f(); return }
+        depth += 1; defer { depth -= 1 }
         try run("BEGIN")
         do { try f(); try run("COMMIT") } catch { _ = try? run("ROLLBACK"); throw error }
     }

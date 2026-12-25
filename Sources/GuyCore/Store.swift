@@ -20,7 +20,7 @@ public struct Workout: Identifiable, Equatable {
     public var isRun: Bool { kind.lowercased().contains("run") }
     public var volumeKg: Double { sets.reduce(0) { $0 + Double($1.reps) * $1.kg } }
 }
-public struct Business: Identifiable, Equatable {
+public struct Business: Identifiable, Codable, Equatable {
     public let id: Int; public var name: String
     /// "typed", "csv" or "url"
     public var source: String; public var ref: String; public var metric: String; public var currency: String
@@ -28,9 +28,41 @@ public struct Business: Identifiable, Equatable {
 public struct IncomeRow: Identifiable, Equatable { public let id: Int; public let business: Int; public let day: Day; public let cents: Int; public let note: String }
 public struct ConfirmedMonth: Equatable { public let month: String; public let currency: String; public let cents: Int; public let work: String; public let at: Date }
 
-/// Everything GUY knows, in one SQLite file on this Mac.
+/// Every change the owner can make, by name. The phone sends the Mac a name and values, never SQL.
+public enum Change: String, CaseIterable {
+    case addTask, setDone, rename, drop, push, due, explain, calledOut, logHour, clearHour, addWorkout, addSet, deleteWorkout, addBusiness, archiveBusiness, addIncome, deleteIncome, confirmMonth, remember, forget, greeted
+    var sql: String {
+        switch self {
+        case .addTask: "INSERT INTO tasks(id,title,due,created,source,source_id,remind) VALUES(?,?,?,?,?,?,?)"
+        case .setDone: "UPDATE tasks SET done=? WHERE id=?"
+        case .rename: "UPDATE tasks SET title=? WHERE id=?"
+        case .drop: "UPDATE tasks SET dropped=? WHERE id=?"
+        case .push: "INSERT OR IGNORE INTO pushes VALUES(?,?)"
+        case .due: "UPDATE tasks SET due=? WHERE id=?"
+        case .explain: "INSERT INTO reasons(task,at,streak,text) VALUES(?,?,?,?)"
+        case .calledOut: "INSERT OR IGNORE INTO callouts VALUES(?,?)"
+        case .logHour: "INSERT INTO hours VALUES(?,?,?,?,?) ON CONFLICT(day,hour) DO UPDATE SET text=excluded.text, origin=excluded.origin, at=excluded.at WHERE excluded.at>=hours.at"   // the later word wins, whichever device it came from
+        case .clearHour: "DELETE FROM hours WHERE day=? AND hour=?"
+        case .addWorkout: "INSERT INTO workouts(id,start,kind,minutes,meters,effort,feel) VALUES(?,?,?,?,?,?,?)"
+        case .addSet: "INSERT INTO sets(workout,exercise,reps,kg) VALUES(?,?,?,?)"
+        case .deleteWorkout: "DELETE FROM workouts WHERE id=?"
+        case .addBusiness: "INSERT INTO businesses(id,name,source,ref,metric,currency) VALUES(?,?,?,?,?,?)"
+        case .archiveBusiness: "UPDATE businesses SET archived=? WHERE id=?"
+        case .addIncome: "INSERT INTO income(id,business,day,cents,note) VALUES(?,?,?,?,?)"
+        case .deleteIncome: "DELETE FROM income WHERE id=?"
+        case .confirmMonth: "INSERT INTO months VALUES(?,?,?,?,?) ON CONFLICT(month,currency) DO UPDATE SET cents=excluded.cents, work=excluded.work, at=excluded.at WHERE excluded.at>=months.at"
+        case .remember: "INSERT OR IGNORE INTO facts(at,text) VALUES(?,?)"
+        case .forget: "DELETE FROM facts WHERE text=?"
+        case .greeted: "INSERT INTO kv VALUES('morning',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v"
+        }
+    }
+}
+
+/// Everything GUY knows, in one SQLite file on this device.
 public final class Store {
     public let db: DB
+    /// On the phone every change is also written down until the Mac has it.
+    public var journal = false
     /// Called after every write, so the screens redraw.
     public var changed: () -> Void = {}
 
@@ -57,11 +89,25 @@ public final class Store {
             "CREATE TABLE IF NOT EXISTS talk(id INTEGER PRIMARY KEY, at REAL NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS facts(id INTEGER PRIMARY KEY, at REAL NOT NULL, text TEXT NOT NULL UNIQUE)",
             "CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS outbox(n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, change TEXT NOT NULL, args TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS applied(id TEXT PRIMARY KEY, at REAL NOT NULL)",
         ] { try db.run(s) }
     }
-    private func write(_ sql: String, _ a: [Bindable] = []) throws { try db.run(sql, a); changed() }
+    /// Makes one change. On the phone it goes in the outbox in the same breath, so neither can happen without the other.
+    @discardableResult private func put(_ c: Change, _ a: [Bindable]) throws -> Int64 {
+        var id: Int64 = 0
+        try db.transaction {
+            id = try db.run(c.sql, a)
+            if journal { try db.run("INSERT INTO outbox(id,change,args) VALUES(?,?,?)", [UUID().uuidString, c.rawValue, String(decoding: try JSONEncoder().encode(a.map(\.val)), as: UTF8.self)]) }
+        }
+        return id
+    }
+    private func write(_ c: Change, _ a: [Bindable]) throws { try put(c, a); changed() }
+    /// Rows made on the phone carry an id the Mac won't hand out itself. In time order, so lists keep their order.
+    private var newID: Int? { journal ? Int(Date().timeIntervalSince1970 - 1_760_000_000) * 1000 + .random(in: 0..<1000) : nil }
 
     // MARK: Small saved values
+    public func greeted(_ day: Day) { _ = try? put(.greeted, [day.description]) }
     public func get(_ k: String) -> String? { (try? db.rows("SELECT v FROM kv WHERE k=?", [k]))?.first?.s("v") }
     public func set(_ k: String, _ v: String) { _ = try? db.run("INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", [k, v]) }
 
@@ -71,7 +117,7 @@ public final class Store {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         if let sid = sourceID, try !db.rows("SELECT 1 FROM tasks WHERE source_id=?", [sid]).isEmpty { return nil }
-        let id = try db.run("INSERT INTO tasks(title,due,created,source,source_id,remind) VALUES(?,?,?,?,?,?)", [t, due?.description, now, source, sourceID, remind])
+        let id = try put(.addTask, [newID, t, due?.description, now, source, sourceID, remind])
         changed(); return Int(id)
     }
     private func item(_ r: Row, today: Day) throws -> TaskItem {
@@ -103,16 +149,16 @@ public final class Store {
         try db.rows("SELECT * FROM tasks WHERE done >= ? AND done < ? ORDER BY done", [day.start(), day.adding(1).start()]).map { try item($0, today: day) }
     }
     public func task(_ id: Int, today: Day = Day(Date())) throws -> TaskItem? { try db.rows("SELECT * FROM tasks WHERE id=? AND dropped IS NULL", [id]).first.map { try item($0, today: today) } }
-    public func setDone(_ id: Int, _ done: Bool, now: Date = Date()) throws { try write("UPDATE tasks SET done=? WHERE id=?", [done ? now : Date?.none, id]) }
-    public func rename(_ id: Int, _ title: String) throws { try write("UPDATE tasks SET title=? WHERE id=?", [title, id]) }
+    public func setDone(_ id: Int, _ done: Bool, now: Date = Date()) throws { try write(.setDone, [done ? now : Date?.none, id]) }
+    public func rename(_ id: Int, _ title: String) throws { try write(.rename, [title, id]) }
     /// Hidden, not erased.
-    public func drop(_ id: Int, now: Date = Date()) throws { try write("UPDATE tasks SET dropped=? WHERE id=?", [now, id]) }
+    public func drop(_ id: Int, now: Date = Date()) throws { try write(.drop, [now, id]) }
     /// Moving something due today or earlier to a later day counts as a push. Pulling it closer, or setting a first date, doesn't.
     public func move(_ id: Int, to day: Day?, today: Day = Day(Date())) throws {
         guard let t = try task(id, today: today) else { return }
         try db.transaction {
-            if let due = t.due, due <= today, day.map({ $0 > today }) ?? true { try db.run("INSERT OR IGNORE INTO pushes VALUES(?,?)", [id, today.description]) }
-            try db.run("UPDATE tasks SET due=? WHERE id=?", [day?.description, id])
+            if let due = t.due, due <= today, day.map({ $0 > today }) ?? true { try put(.push, [id, today.description]) }
+            try put(.due, [day?.description, id])
         }
         changed()
     }
@@ -140,10 +186,10 @@ public final class Store {
             return told.map { t.streak < $0 || t.streak >= $0 + 3 } ?? true
         }.max { ($0.streak, -$0.id) < ($1.streak, -$1.id) }
     }
-    public func markCalledOut(_ id: Int, today: Day = Day(Date())) throws { try db.run("INSERT OR IGNORE INTO callouts VALUES(?,?)", [id, today.description]) }
+    public func markCalledOut(_ id: Int, today: Day = Day(Date())) throws { try put(.calledOut, [id, today.description]) }
     public func explain(_ id: Int, _ why: String, today: Day = Day(Date()), now: Date = Date()) throws {
         guard let t = try task(id, today: today) else { return }
-        try write("INSERT INTO reasons(task,at,streak,text) VALUES(?,?,?,?)", [id, now, t.streak, why])
+        try write(.explain, [id, now, t.streak, why])
     }
     /// Reminders whose time has come. Each fires once.
     public func dueReminders(now: Date = Date()) throws -> [TaskItem] {
@@ -162,8 +208,8 @@ public final class Store {
     public func logHour(_ day: Day, _ hour: Int, _ text: String, origin: String, now: Date = Date()) throws {
         guard (0..<24).contains(hour) else { return }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty { try write("DELETE FROM hours WHERE day=? AND hour=?", [day.description, hour]); return }
-        try write("INSERT INTO hours VALUES(?,?,?,?,?) ON CONFLICT(day,hour) DO UPDATE SET text=excluded.text, origin=excluded.origin, at=excluded.at", [day.description, hour, t, origin, now])
+        if t.isEmpty { try write(.clearHour, [day.description, hour]); return }
+        try write(.logHour, [day.description, hour, t, origin, now])
     }
     public func hours(_ day: Day) throws -> [HourEntry] {
         try db.rows("SELECT * FROM hours WHERE day=? ORDER BY hour", [day.description]).map { HourEntry(day: day, hour: $0.i("hour"), text: $0.s("text"), origin: $0.s("origin")) }
@@ -191,12 +237,12 @@ public final class Store {
     @discardableResult public func add(_ w: Workout) throws -> Int {
         var id: Int64 = 0
         try db.transaction {
-            id = try db.run("INSERT INTO workouts(start,kind,minutes,meters,effort,feel) VALUES(?,?,?,?,?,?)", [w.start, w.kind, w.minutes, w.meters, w.effort, w.feel])
-            for s in w.sets { try db.run("INSERT INTO sets(workout,exercise,reps,kg) VALUES(?,?,?,?)", [id, s.exercise, s.reps, s.kg]) }
+            id = try put(.addWorkout, [newID, w.start, w.kind, w.minutes, w.meters, w.effort, w.feel])
+            for s in w.sets { try put(.addSet, [id, s.exercise, s.reps, s.kg]) }
         }
         changed(); return Int(id)
     }
-    public func deleteWorkout(_ id: Int) throws { try write("DELETE FROM workouts WHERE id=?", [id]) }
+    public func deleteWorkout(_ id: Int) throws { try write(.deleteWorkout, [id]) }
     public func workouts(from: Date, to: Date) throws -> [Workout] {
         try db.rows("SELECT * FROM workouts WHERE start>=? AND start<? ORDER BY start DESC", [from, to]).map { r in
             Workout(id: r.i("id"), start: r.date("start")!, kind: r.s("kind"), minutes: r.d("minutes"), meters: r.dOpt("meters"), effort: r["effort"]?.int.map(Int.init), feel: r.s("feel"),
@@ -206,22 +252,22 @@ public final class Store {
 
     // MARK: Businesses and income
     @discardableResult public func addBusiness(name: String, source: String = "typed", ref: String = "", metric: String = "Income", currency: String = "USD") throws -> Int {
-        let id = try db.run("INSERT INTO businesses(name,source,ref,metric,currency) VALUES(?,?,?,?,?)", [name, source, ref, metric, currency]); changed(); return Int(id)
+        let id = try put(.addBusiness, [newID, name, source, ref, metric, currency]); changed(); return Int(id)
     }
-    public func archiveBusiness(_ id: Int) throws { try write("UPDATE businesses SET archived=? WHERE id=?", [Date(), id]) }
+    public func archiveBusiness(_ id: Int) throws { try write(.archiveBusiness, [Date(), id]) }
     public func businesses() throws -> [Business] {
         try db.rows("SELECT * FROM businesses WHERE archived IS NULL ORDER BY id").map { Business(id: $0.i("id"), name: $0.s("name"), source: $0.s("source"), ref: $0.s("ref"), metric: $0.s("metric"), currency: $0.s("currency")) }
     }
     @discardableResult public func addIncome(_ business: Int, _ day: Day, cents: Int, note: String = "") throws -> Int {
-        let id = try db.run("INSERT INTO income(business,day,cents,note) VALUES(?,?,?,?)", [business, day.description, cents, note]); changed(); return Int(id)
+        let id = try put(.addIncome, [newID, business, day.description, cents, note]); changed(); return Int(id)
     }
-    public func deleteIncome(_ id: Int) throws { try write("DELETE FROM income WHERE id=?", [id]) }
+    public func deleteIncome(_ id: Int) throws { try write(.deleteIncome, [id]) }
     public func income(_ business: Int, month: String) throws -> [IncomeRow] {
         try db.rows("SELECT * FROM income WHERE business=? AND day LIKE ? ORDER BY day, id", [business, month + "-%"]).compactMap { r in
             Day(r.s("day")).map { IncomeRow(id: r.i("id"), business: business, day: $0, cents: r.i("cents"), note: r.s("note")) } }
     }
     public func confirmMonth(_ month: String, currency: String, cents: Int, work: String, now: Date = Date()) throws {
-        try write("INSERT INTO months VALUES(?,?,?,?,?) ON CONFLICT(month,currency) DO UPDATE SET cents=excluded.cents, work=excluded.work, at=excluded.at", [month, currency, cents, work, now])
+        try write(.confirmMonth, [month, currency, cents, work, now])
     }
     public func confirmed(_ month: String) throws -> [ConfirmedMonth] {
         try db.rows("SELECT * FROM months WHERE month=? ORDER BY currency", [month]).map { ConfirmedMonth(month: month, currency: $0.s("currency"), cents: $0.i("cents"), work: $0.s("work"), at: $0.date("at")!) }
@@ -234,7 +280,7 @@ public final class Store {
     public func recentTalk(_ n: Int, since: Date) throws -> [(who: String, text: String)] {
         try db.rows("SELECT who,text FROM talk WHERE at>=? ORDER BY id DESC LIMIT ?", [since, n]).reversed().map { ($0.s("who"), $0.s("text")) }
     }
-    public func remember(_ t: String) throws { try write("INSERT OR IGNORE INTO facts(at,text) VALUES(?,?)", [Date(), t]) }
-    public func forget(_ t: String) throws { try write("DELETE FROM facts WHERE text=?", [t]) }
+    public func remember(_ t: String) throws { try write(.remember, [Date(), t]) }
+    public func forget(_ t: String) throws { try write(.forget, [t]) }
     public func facts() throws -> [String] { try db.rows("SELECT text FROM facts ORDER BY id").map { $0.s("text") } }
 }

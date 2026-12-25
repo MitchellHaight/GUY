@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Meeting: Identifiable, Equatable {
+public struct Meeting: Codable, Identifiable, Equatable {
     public let id: String; public let title: String; public let start: Date; public let end: Date; public let allDay: Bool
     public let place: String?; public let link: URL?
     public init(id: String, title: String, start: Date, end: Date, allDay: Bool = false, place: String? = nil, link: URL? = nil) {
