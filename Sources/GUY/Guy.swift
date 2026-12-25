@@ -58,7 +58,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var brainID: String { get { d.string(forKey: "brain") ?? "" } set { d.set(newValue, forKey: "brain"); objectWillChange.send() } }
     var watchApps: Bool { get { set("watchApps") ?? true } set { d.set(newValue, forKey: "watchApps"); objectWillChange.send() } }
     var metric: Bool { get { set("metric") ?? (Locale.current.measurementSystem == .metric) } set { d.set(newValue, forKey: "metric"); objectWillChange.send() } }
-    var useVoicebox: Bool { get { d.bool(forKey: "voicebox") } set { d.set(newValue, forKey: "voicebox"); voice.engine = newValue ? .voicebox : .mac; objectWillChange.send() } }
+    var useVoicebox: Bool { get { d.bool(forKey: "voicebox") } set { d.set(newValue, forKey: "voicebox"); voice.engine = newValue ? .voicebox : .mac; objectWillChange.send(); if newValue { Task { await wakeVoicebox() } } } }
     var voiceProfile: String { get { d.string(forKey: "voiceProfile") ?? "" } set { d.set(newValue, forKey: "voiceProfile"); voice.profile = newValue; objectWillChange.send() } }
     var hotkey: (UInt32, UInt32) {
         get { (UInt32(d.object(forKey: "keyCode") as? Int ?? 5), UInt32(d.object(forKey: "keyMods") as? Int ?? 0x0A00)) }   // Option+Shift+G
@@ -87,7 +87,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         let k = hotkey; keyTaken = !key.register(k.0, k.1)
         try? store.rollOver(); store.forgetTalk(before: Date().addingTimeInterval(-86400)); refreshCalendar(); findBrains(); workOutIncome(today.month)
         if wakeOn, !locked { ears.start(.wake) }
-        Task { voiceboxVoices = await Voice.voicebox() }
+        Task { await wakeVoicebox() }
         beat = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulse(20) } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refreshCalendar(); if self?.wakeOn == true, self?.out == false, self?.locked == false { self?.ears.start(.wake) } } }
         // Locked means the owner isn't here: no listening, no talking. Anything due waits for the unlock.
@@ -96,7 +96,17 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         n.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; s.locked = false; if s.wakeOn, !s.out { s.ears.start(.wake) }; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { s.pulse(0) } } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { self.morningIfNew() }
     }
-    func end() { beat?.invalidate(); ears.stop(); voice.stop(); brain.shutDown() }
+    func end() { beat?.invalidate(); ears.stop(); voice.stop(); brain.shutDown(); myVoicebox?.terminate() }
+    private var myVoicebox: NSRunningApplication?
+    /// His voice comes from Voicebox, so if it's chosen and closed, open it out of sight. It closes with GUY, but only if GUY opened it.
+    func wakeVoicebox() async {
+        voiceboxVoices = await Voice.voicebox()
+        guard useVoicebox, voiceboxVoices == nil, myVoicebox == nil, let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "sh.voicebox.app") else { return }
+        let c = NSWorkspace.OpenConfiguration(); c.activates = false; c.hides = true
+        myVoicebox = try? await NSWorkspace.shared.openApplication(at: u, configuration: c)
+        for _ in 0..<40 where voiceboxVoices == nil { try? await Task.sleep(for: .seconds(1)); voiceboxVoices = await Voice.voicebox() }
+        if voiceboxVoices != nil { voice.warmUp() }
+    }
     func findBrains() { looking = true; Task.detached { let b = Brain.detect(); await MainActor.run { self.brains = b; self.looking = false } } }
 
     // MARK: Coming out and going back

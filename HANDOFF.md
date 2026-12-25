@@ -24,5 +24,7 @@ Read `PLAN.md` for the design and the rules. This file is the state of things.
 - He never opens the microphone after coming out on his own unless hands-free is on. The hotkey answers him.
 - Slashed dates in a spreadsheet are read day first or month first according to the rest of the file. If the file can't settle it, the working says how it was read.
 
+- Voicebox: only one big voice model fits in 16 GB of memory at a time. Two at once pushed the Mac into 14 GB of swap. Kokoro makes a 4-second line in about 0.6 seconds. If Voicebox is his voice and it is closed, GUY opens it hidden and closes it again when he quits.
+
 ## Not done
 See "Waiting on the owner" in `PLAN.md`.

@@ -45,7 +45,7 @@ Not yet checked with real data: Google Calendar, Notes import, a full day of use
 ## Decided since the brief
 - The microphone is off until the hotkey is pressed. The wake phrase only listens in hands-free mode, which is off by default.
 - The code is public. Nothing personal goes in this folder: no data, screenshots of the real screen, names or keys.
-- The voice is made from a written description in Voicebox. No recordings of anyone.
+- The voice comes from Voicebox and its small Kokoro model, using a ready-made British voice. Voices designed from a written description took 7 seconds or more a line on this Mac, too slow for talking. No recordings of anyone.
 - Order of work: everything in the original brief, then four new looks (parked in `parked/themes`) and the iPhone app, then the confirmed new features.
 
 ## Waiting on the owner (ask first)

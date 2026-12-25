@@ -42,6 +42,8 @@ final class Voice: NSObject {
         let l = j as? [[String: Any]] ?? (j as? [String: Any])?["profiles"] as? [[String: Any]] ?? []
         return l.compactMap { $0["name"] as? String }
     }
+    /// Loads the voice model quietly, so the first real line isn't the slow one.
+    func warmUp() { guard engine == .voicebox else { return }; Task { [profile, format] in _ = await Self.fetch("Good.", profile, format) } }
     private func start() -> Bool {
         if audio.isRunning { return true }
         audio.mainMixerNode.removeTap(onBus: 0)
