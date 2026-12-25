@@ -96,7 +96,13 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         n.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; s.locked = false; if s.wakeOn, !s.out { s.ears.start(.wake) }; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { s.pulse(0) } } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { self.morningIfNew() }
     }
-    func end() { beat?.invalidate(); ears.stop(); voice.stop(); brain.shutDown(); myVoicebox?.terminate() }
+    func end() { beat?.invalidate(); ears.stop(); voice.stop(); brain.shutDown()
+        guard let v = myVoicebox else { return }
+        // Its engine outlives its window, so ask that to stop as well.
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:17493/shutdown")!); r.httpMethod = "POST"; r.timeoutInterval = 1.5
+        let gone = DispatchSemaphore(value: 0); URLSession.shared.dataTask(with: r) { _, _, _ in gone.signal() }.resume(); _ = gone.wait(timeout: .now() + 1.6)
+        v.terminate()
+    }
     private var myVoicebox: NSRunningApplication?
     /// His voice comes from Voicebox, so if it's chosen and closed, open it out of sight. It closes with GUY, but only if GUY opened it.
     func wakeVoicebox() async {
