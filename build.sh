@@ -11,7 +11,8 @@ cp "$bin" "$app/Contents/MacOS/GUY"; cp App/Info.plist "$app/Contents/"; mkdir -
 if [[ ! -f Resources/GUY.icns ]]; then
   "$bin" --icon .build/GUY.iconset && iconutil -c icns .build/GUY.iconset -o Resources/GUY.icns && cp Resources/GUY.icns "$app/Contents/Resources/"
 fi
-# GUY_SIGN names a certificate in the keychain. Without one, macOS may ask for permissions again after each build.
+# Uses the Apple Development certificate if this Mac has one, or the one GUY_SIGN names. Without one, macOS may ask for permissions again after each build.
+GUY_SIGN="${GUY_SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')}"
 codesign --force --options runtime --entitlements App/GUY.entitlements --sign "${GUY_SIGN:--}" "$app"
 codesign --verify --strict "$app"
 mkdir -p ~/Applications
