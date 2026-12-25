@@ -46,6 +46,9 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     @Published var keyTaken = false
     @Published var report: IncomeReport?   // the last month worked out, with its working
     @Published var voiceboxVoices: [String]?
+    /// How far each floating piece has been moved from where it starts.
+    @Published var spots: [String: CGSize] = (UserDefaults.standard.dictionary(forKey: "spots") as? [String: [Double]] ?? [:]).compactMapValues { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil }
+    func keepSpots() { if Ears.fake { return }; d.set(spots.mapValues { [Double($0.width), Double($0.height)] }, forKey: "spots") }
 
     var openPanel: () -> Void = {}, closePanel: () -> Void = {}, openSettings: () -> Void = {}
     var pointerInside: () -> Bool = { false }

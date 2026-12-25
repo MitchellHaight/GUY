@@ -58,14 +58,14 @@ struct NotchView: View {
 
     private var core: some View {
         let f = Facts(guy)
-        return VStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 20) {
-                him(176).padding(.vertical, -8).padding(.leading, -6)
-                VStack(alignment: .leading, spacing: 9) { HStack { Text(status).type(15, 600, tone); Spacer(); controls }; Hair(color: tone); words(28); if guy.typing { field } }.padding(.top, 8)
+        return VStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
+                him(172).padding(6).piece("him", .card, r: 92)
+                VStack(alignment: .leading, spacing: 9) { HStack { Text(status).type(15, 600, tone); Spacer(); controls }; Hair(color: tone); words(28); if guy.typing { field } }.padding(.horizontal, 22).padding(.vertical, 18).frame(width: 470).piece("say", .card, r: 18).padding(.top, 14)
             }
-            if guy.card != .none { card.padding(16).frame(maxWidth: .infinity, alignment: .leading).modifier(Plate()) }
-            else { HStack(spacing: 8) { ForEach([WidgetMode.now, .tasks, .day, .fitness], id: \.self) { m in let s = f.say(m); VStack(alignment: .leading, spacing: 1) { Text(m == .now ? "Next" : m.title).type(12.5, 600, Look.soft); Text(s.0).type(15.5, 600, m == .tasks && f.hot != nil ? Look.ember : Look.ink).lineLimit(1) }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 11).padding(.vertical, 8).modifier(Plate()).accessibilityElement(children: .combine) } } }
-        }.padding(18).frame(width: 650).piece("all", .card, r: 20)
+            if guy.card != .none { card.padding(.horizontal, 20).padding(.vertical, 16).frame(width: wide ? 670 : 470, alignment: .leading).piece("card", .card, r: 18).padding(.leading, wide ? 0 : 200) }
+            else { HStack(spacing: 14) { ForEach([WidgetMode.now, .tasks, .day, .fitness], id: \.self) { m in let s = f.say(m); VStack(alignment: .leading, spacing: 1) { Text(m == .now ? "Next" : m.title).type(12.5, 600, Look.soft); Text(s.0).type(15.5, 600, m == .tasks && f.hot != nil ? Look.ember : Look.ink).lineLimit(1) }.frame(width: 124, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 9).piece("f-\(m.rawValue)", .card, r: 14).accessibilityElement(children: .combine) } } }
+        }
     }
     private var street: some View {
         VStack(alignment: .leading, spacing: 8) {

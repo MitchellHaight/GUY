@@ -88,9 +88,11 @@ import SwiftUI
             for (i, k) in [Color(0xE4572E), Color(0x17BEBB), Color(0xFFC914), Color(0x2E86FF)].enumerated() where !dark { c.fill(Path(roundedRect: CGRect(x: CGFloat(i) * z.width / 4 + 10, y: z.height * [0.12, 0.44, 0.30, 0.70][i], width: z.width / 4.6, height: 120), cornerRadius: 8), with: .color(k)) }
         }
     }
-    private static func test(_ g: Guy, _ dir: String) { for d in [false, true] { render(HStack(alignment: .top, spacing: 0) { WidgetView(guy: g).padding(24); NotchView(guy: g) }.padding(10).background(busy(d)), dir + "/over-\(d ? "dark" : "bright").png") } }
+    private static func test(_ g: Guy, _ dir: String) { for d in [false, true] { render(HStack(alignment: .top, spacing: 0) { scene(g, 24); if Look.theme != .core { NotchView(guy: g) } }.overlay(alignment: .top) { if Look.theme == .core { NotchView(guy: g) } }.padding(10).background(busy(d)), dir + "/over-\(d ? "dark" : "bright").png") } }
     static var wall: LinearGradient { LinearGradient(colors: [Color(0x8A6A54), Color(0x41605C), Color(0x1E3440)], startPoint: .topLeading, endPoint: .bottomTrailing) }
-    private static func card(_ g: Guy, _ m: WidgetMode, _ dir: String) -> some View { let p = dir + "/part-\(m.rawValue).png"; g.mode = m; g.out = false; let e: CGFloat = Look.theme.loose ? 30 : 0; render(WidgetView(guy: g).background(Pane()).padding(e), p); g.out = true; defer { try? FileManager.default.removeItem(atPath: p) }; let i = NSImage(contentsOfFile: p) ?? NSImage(); return Image(nsImage: i).padding(-e) }
-    static func widget(_ g: Guy, _ p: String) { render(WidgetView(guy: g).background(Pane()).padding(24).background(wall), p) }
+    private static func card(_ g: Guy, _ m: WidgetMode, _ dir: String) -> some View { let p = dir + "/part-\(m.rawValue).png"; g.mode = m; g.out = false; let e: CGFloat = Look.theme.loose ? 30 : 0; if Look.theme == .core { render(scene(g, 0).scaleEffect(0.27).frame(width: 400, height: 233), p) } else { render(WidgetView(guy: g).background(Pane()).padding(e), p) }; g.out = true; defer { try? FileManager.default.removeItem(atPath: p) }; let i = NSImage(contentsOfFile: p) ?? NSImage(); return Image(nsImage: i).padding(-e) }
+    /// Core is drawn on a whole laptop screen, because that's what it fills.
+    @ViewBuilder private static func scene(_ g: Guy, _ pad: CGFloat) -> some View { if Look.theme == .core { WidgetView(guy: g).frame(width: 1470, height: 860) } else { WidgetView(guy: g).background(Pane()).padding(pad) } }
+    static func widget(_ g: Guy, _ p: String) { render(scene(g, 24).background(wall), p) }
     static func notch(_ g: Guy, _ p: String) { render(NotchView(guy: g).background(Pane(docked: true)).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) }.padding([.horizontal, .bottom], 28).background(wall), p) }
 }

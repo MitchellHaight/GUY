@@ -43,15 +43,18 @@ final class GlassView: NSView {
 
     private let holder = NSView(), lens = NSVisualEffectView(), mask = CAShapeLayer(), tint = CAShapeLayer(), fine = CAShapeLayer(), bright = CAShapeLayer(), art = CALayer()
     private let twin = CALayer(), bareMask = CAShapeLayer(), cardMask = CAShapeLayer(), bareTint = CAShapeLayer(), cardTint = CAShapeLayer(), edges = CAShapeLayer()
+    /// Set while a piece is being dragged, so its glass keeps up with the pointer.
+    var stiff = false
     /// Where the loose looks want their pieces. Ones that were already there glide; new ones are just there.
     var pieces: [PieceBox] = [] { didSet { guard pieces != oldValue else { return }
         let ids = Set(pieces.map(\.id)); shown = shown.filter { ids.contains($0.key) }
-        for p in pieces { if shown[p.id] == nil { shown[p.id] = (p, [0, 0, 0, 0]) } else { shown[p.id]!.box.r = p.r; shown[p.id]!.box.kind = p.kind } }
+        for p in pieces { if shown[p.id] == nil || stiff { shown[p.id] = (p, [0, 0, 0, 0]) } else { shown[p.id]!.box.r = p.r; shown[p.id]!.box.kind = p.kind } }
         if Look.theme.loose { if fade < 0.05 && docked { for p in pieces { shown[p.id] = (p, [0, 0, 0, 0]) } }; run() } } }
     private var shown: [String: (box: PieceBox, v: [CGFloat])] = [:], fade: CGFloat = 0, fv: CGFloat = 0
     private var link: CADisplayLink?, last: CFTimeInterval = 0, moving = false
     private(set) var path = CGPath(rect: .zero, transform: nil)
     override var isFlipped: Bool { true }
+    override func setFrameSize(_ z: NSSize) { super.setFrameSize(z); CATransaction.begin(); CATransaction.setDisableActions(true); art.frame = bounds; twin.frame = bounds; CATransaction.commit(); if art.superlayer != nil { draw(0) } }
 
     init(frame: NSRect, rest: Box, docked: Bool, fullWidth: CGFloat) {
         self.rest = rest; box = rest; goal = rest; self.docked = docked; self.fullWidth = fullWidth
@@ -148,6 +151,7 @@ final class GlassView: NSView {
         let f = Frame.paths(r, docked: docked), late = Float(docked ? max(0, k * 2.5 - 1.5) : 1); fine.path = f.fine; bright.path = f.bright; fine.opacity = late; bright.opacity = late   // the marks come up last
         holder.isHidden = docked && k < 0.01; art.isHidden = holder.isHidden
     }
+    func piece(at p: CGPoint) -> PieceBox? { pieces.last { $0.rect.contains(p) } }
     func contains(_ p: CGPoint) -> Bool { Look.theme.loose ? (!docked || open) && pieces.contains { $0.rect.insetBy(dx: -4, dy: -4).contains(p) } : box.b - box.t > 1 && path.contains(p) }
 }
 
