@@ -51,6 +51,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     @Published var seen: Seen?            // what he was last asked to explain
     @Published var following = false      // explaining whatever the pointer rests on
     var hands: (Bool) -> Void = { _ in }, explain: () -> Void = {}, follow: (Bool) -> Void = { _ in }, showMemory: () -> Void = {}, command: (String) -> Bool = { _ in false }
+    var useMac: ((String) -> Bool)?
     var watchPage: ((String, String) -> Bool)?, handOff: ((String) -> Bool)?
     /// How far each floating piece has been moved from where it starts.
     @Published var spots: [String: CGSize] = (UserDefaults.standard.dictionary(forKey: "spots") as? [String: [Double]] ?? [:]).compactMapValues { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil }
@@ -73,7 +74,8 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     // Settings
     var source: CalendarLink.Source { get { .init(rawValue: d.string(forKey: "calendar") ?? "") ?? .none } set { d.set(newValue.rawValue, forKey: "calendar"); objectWillChange.send(); refreshCalendar() } }
     var pushy: Pushy { get { Pushy(rawValue: d.object(forKey: "pushy") as? Int ?? 1) ?? .rare } set { d.set(newValue.rawValue, forKey: "pushy"); objectWillChange.send() } }
-    var wakeOn: Bool { get { set("wake") ?? false } set { d.set(newValue, forKey: "wake"); objectWillChange.send(); if !out { ears.rest(wake: newValue) } } }
+    /// Hands-free. Off every time he starts, and off again when the Mac locks or sleeps.
+    @Published var wakeOn = false { didSet { ears.guardStop = wakeOn; if !out { ears.rest(wake: wakeOn) } } }
     var phrase: String { get { d.string(forKey: "phrase") ?? "Hey GUY" } set { let t = newValue.trimmingCharacters(in: .whitespaces); d.set(t.isEmpty ? nil : t, forKey: "phrase"); ears.phrase = phrase; objectWillChange.send() } }
     var theme: Theme { get { Look.theme } set { guard newValue != Look.theme else { return }; Look.theme = newValue; d.set(newValue.rawValue, forKey: "theme"); objectWillChange.send(); onTheme() } }
     var onTheme: () -> Void = {}
@@ -116,13 +118,12 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     func begin() {
         let k = hotkey; keyTaken = !key.register(k.0, k.1)
         try? store.rollOver(); store.forgetTalk(before: Date().addingTimeInterval(-86400)); refreshCalendar(); findBrains(); workOutIncome(today.month)
-        if wakeOn, !locked { ears.start(.wake) }
         Task { await wakeVoicebox() }
         beat = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulse(20) } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refreshCalendar(); if self?.wakeOn == true, self?.out == false, self?.locked == false { self?.ears.start(.wake) } } }
         // Locked means the owner isn't here: no listening, no talking. Anything due waits for the unlock.
         let n = DistributedNotificationCenter.default()
-        n.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; s.locked = true; if s.out { s.dismiss() }; s.ears.stop() } }
+        n.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; s.locked = true; if s.wakeOn { s.hands(false) }; if s.out { s.dismiss() }; s.ears.stop() } }
         n.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; s.locked = false; if s.wakeOn, !s.out { s.ears.start(.wake) }; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { s.pulse(0) } } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { self.morningIfNew() }
     }
@@ -187,6 +188,8 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     func overhear() { overhearing = true }
     func listen() { overhearing = false; heard = ""; typing = false; mood = .listening; ears.start(.command) }
     func type() { typing = true; overhearing = false; ears.stop(); mood = .idle; leave?.cancel() }
+    /// A quick command went through. The result is on the screen, so he says nothing and listens for the next one.
+    func quickDone() { reply = ""; heard = ""; if talks { listen(); overhearing = true; leaveSoon(20) } else { mood = .idle; leaveSoon(6) } }
     func hush() { turn += 1; voice.stop(); brain.cancel() }
     func dismiss() {
         hush(); leave?.cancel(); out = false; typing = false; mood = .idle; pending = .none; heard = ""; pop = nil; closePanel()
@@ -205,7 +208,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     func say(_ t: String, mood m: Mood = .speaking, keep: Bool = false) {
         if !keep { reply = t }
         store.said("guy", t); mood = m
-        if talks { ears.muted = true; voice.say(t) } else { finishedTalking() }
+        if talks { if wakeOn { ears.onlyStop() } else { ears.muted = true }; voice.say(t) } else { finishedTalking() }
     }
     func finishedTalking() {
         guard out, mood != .thinking else { return }
@@ -214,7 +217,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         // He came out on his own. Without hands-free the microphone waits for the hotkey, even if he asked something.
         // With it, talk in the room still isn't for him unless he asked.
         if uninvited, pending == .none || !wakeOn { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(8); return }
-        if talks || !silent && pending != .none { listen(); overhearing = true; leaveSoon(10) } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(12) }
+        if talks || !silent && pending != .none { listen(); overhearing = true; leaveSoon(wakeOn ? 20 : 10) } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(12) }
     }
     func take(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }
@@ -313,7 +316,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         var notForHim = false, did = 0
         let doIt = { [weak self] in if s.actions.contains(where: { $0["do"] as? String == "ignore" }) { notForHim = true; _ = s.takeActions() }; if quietly { _ = s.takeActions(); return }; did += s.actions.count; failed += self?.act(s.takeActions()) ?? 0 }
         let speakUp: ([String]) -> Void = { [weak self] lines in guard let self else { return }
-            for l in lines { all += (all.isEmpty ? "" : " ") + l; if !began { began = true; self.mood = .speaking }; if self.talks { self.ears.muted = true; self.voice.say(l) } }
+            for l in lines { all += (all.isEmpty ? "" : " ") + l; if !began { began = true; self.mood = .speaking; if self.talks, self.wakeOn { self.ears.onlyStop() } }; if self.talks { self.ears.muted = true; self.voice.say(l) } }
             self.reply = s.shown.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         brain.ask(b, system: Persona.system, prompt: ctx, picture: picture, text: { piece in DispatchQueue.main.async { guard me == self.turn else { return }; let lines = s.feed(piece); doIt(); speakUp(lines) } }, done: { bad in

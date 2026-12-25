@@ -40,20 +40,22 @@ struct NotesImport: View {
 
 struct SettingsView: View {
     @ObservedObject var guy: Guy; @ObservedObject var host: PhoneHost
-    @State private var gid = ""; @State private var gsec = ""; @State private var msg: String?; @State private var busy = false; @State private var phrase = ""; @State private var catching = false; @State private var monitor: Any?; @State private var facts: [String] = []
+    @State private var gid = ""; @State private var gsec = ""; @State private var msg: String?; @State private var busy = false; @State private var phrase = ""; @State private var catching = false; @State private var monitor: Any?
     var body: some View {
         Form {
             Section("Look") { ThemePicker(guy: guy) }
             Section("Calling him") {
                 LabeledContent("Hotkey") { Button(catching ? "Press the keys" : guy.keyLabel) { catchKey() } }
                 if guy.keyTaken { Text("Another app already uses that combination. Pick a different one.").foregroundStyle(.orange) }
-                Toggle("Hands-free: listen for the wake phrase", isOn: Binding(get: { guy.wakeOn }, set: { guy.wakeOn = $0 }))
+                Toggle("Hands-free", isOn: Binding(get: { guy.wakeOn }, set: { on in if on != guy.wakeOn { guy.summon(); guy.hands(on) } }))
                 TextField("Wake phrase", text: $phrase).onSubmit { guy.phrase = phrase }
-                Text(guy.wakeOn ? "He listens on this Mac the whole time, and nothing you say is saved as sound. macOS shows its orange microphone dot while this is on." : "Off. The microphone stays off until you press the hotkey.").font(.caption).foregroundStyle(.secondary)
+                Text(guy.wakeOn ? "He listens on this Mac for his name and does what you say in your apps. No sound is saved. It turns itself off when the Mac locks or sleeps, when you quit him, or after 30 quiet minutes." : "Off. The microphone stays off until you press the hotkey. Turn it on here, from the menu, or by saying “hands-free on”.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Coming out on his own") {
                 Picker("How often", selection: Binding(get: { guy.pushy }, set: { guy.pushy = $0 })) { ForEach(Pushy.allCases, id: \.self) { Text($0.title).tag($0) } }
                 Text(guy.pushy.blurb).font(.caption).foregroundStyle(.secondary)
+                Picker("Evening wrap-up", selection: Binding(get: { guy.wrapHour }, set: { guy.wrapHour = $0 })) { ForEach(18..<24, id: \.self) { Text(Say.hour($0)).tag($0) }; Text("Never").tag(24) }
+                ForEach(guy.store.verdicts().filter { !guy.store.welcome($0.kind) }, id: \.kind) { v in LabeledContent("He's stopped coming out for: " + (["meeting": "meetings", "hour": "your hours", "evening": "the evening wrap-up", "freed": "freed-up time", "watch": "page changes", "job": "finished jobs"][v.kind] ?? v.kind)) { Button("Let him again") { guy.store.forgive(v.kind) } } }
                 Toggle("Guess my hours from the apps I use", isOn: Binding(get: { guy.watchApps }, set: { guy.watchApps = $0 }))
                 Text("He notes which app is in front, not what's in it, and keeps that on this Mac. If you answer him about an hour, his one-line guess goes to his brain with your answer.").font(.caption).foregroundStyle(.secondary)
             }
@@ -97,13 +99,12 @@ struct SettingsView: View {
                 if let s = guy.voice.firstSound { Text("Started speaking after \(String(format: "%.1f", s)) seconds.").font(.caption).foregroundStyle(.secondary) }
             }
             Section("What he remembers") {
-                if facts.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary) }
                 LabeledContent("What we've said since yesterday") { Button("Forget it") { guy.store.forgetTalk(before: Date()) } }
                 Text("Conversations are dropped after a day.").font(.caption).foregroundStyle(.secondary)
-                ForEach(facts, id: \.self) { f in LabeledContent(f) { Button("Forget") { try? guy.store.forget(f); facts = (try? guy.store.facts()) ?? [] } } }
+                MemoryList(guy: guy)
             }
             Section { Toggle("Kilometres and kilograms", isOn: Binding(get: { guy.metric }, set: { guy.metric = $0 })); Button("Quit GUY") { NSApp.terminate(nil) } }
-        }.formStyle(.grouped).frame(width: 520, height: 640).onAppear { phrase = guy.phrase; facts = (try? guy.store.facts()) ?? [] }.onDisappear { guy.phrase = phrase; stopCatching() }
+        }.formStyle(.grouped).frame(width: 520, height: 640).onAppear { phrase = guy.phrase }.onDisappear { guy.phrase = phrase; stopCatching() }
     }
     func stopCatching() { if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }; catching = false }
     func catchKey() {

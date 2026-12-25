@@ -33,7 +33,7 @@ public final class Brain {
         return (p.terminationStatus, String(decoding: d, as: UTF8.self))
     }
     /// An empty folder to run in, so no project's files or instructions reach GUY's replies.
-    static func room() -> URL {
+    public static func room() -> URL {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("guy-brain"); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u
     }
 

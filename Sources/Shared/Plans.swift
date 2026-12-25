@@ -23,7 +23,7 @@ extension Guy {
     var bodyLine: String? { let l = (try? store.nights(30, today: today)) ?? []; return l.first?.day == today ? Persona.body(l)?.words : nil }
     var extra: String {
         let open = (try? store.openTasks()) ?? []; var st: [Int: [Step]] = [:]; for t in open { let l = (try? store.steps(t.id)) ?? []; if !l.isEmpty { st[t.id] = l } }
-        return Persona.extra(steps: st, plan: (try? store.plan(today)) ?? [], goals: pacing, bills: (try? store.bills()) ?? [], nights: (try? store.nights(3, today: today)) ?? [], jobs: (try? store.jobs()) ?? [], watches: (try? store.watches()) ?? [])
+        return Persona.extra(steps: st, plan: (try? store.plan(today)) ?? [], goals: pacing, bills: (try? store.bills()) ?? [], nights: (try? store.nights(3, today: today)) ?? [], jobs: (try? store.jobs()) ?? [], watches: (try? store.watches()) ?? []) + (wakeOn ? "Hands-free is on. For anything to be done in an app or on a website on this Mac, write <<{\"do\":\"use_mac\",\"goal\":\"what was asked, in full\"}>> and say one short line such as \"On it.\" Never say it's finished.\n" : "Hands-free is off, so you can't operate apps. If asked to, say to turn it on: \"hands-free on\".\n")
     }
     /// Bills, last night and anything slipping, on the end of the morning greeting. Two at most, so it stays short.
     var alsoThisMorning: [String] {
@@ -99,6 +99,7 @@ extension Guy {
         case "paid_bill": guard let id, try store.bills().contains(where: { $0.id == id }) else { return false }; try store.paid(id, today: today); card = .life
         case "drop_bill": guard let id, try store.bills().contains(where: { $0.id == id }) else { return false }; try store.dropBill(id); card = .life
         case "watch_page": guard let u = s("url"), let w = s("what"), watchPage?(u, w) == true else { return false }; mode = .life
+        case "use_mac": guard let g = s("goal"), useMac?(g) == true else { return false }
         case "hand_off": guard let j = s("job"), handOff?(j) == true else { return false }
         default: return false
         }

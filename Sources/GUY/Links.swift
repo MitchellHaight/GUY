@@ -10,6 +10,8 @@ import Network
 final class HotKey {
     private var ref: EventHotKeyRef?, handler: EventHandlerRef?
     var pressed: () -> Void = {}
+    private static var count: UInt32 = 0
+    private let id: UInt32 = { count += 1; return count }()
     static func label(_ code: UInt32, _ mods: UInt32) -> String {
         var s = ""; if mods & UInt32(controlKey) != 0 { s += "⌃" }; if mods & UInt32(optionKey) != 0 { s += "⌥" }; if mods & UInt32(shiftKey) != 0 { s += "⇧" }; if mods & UInt32(cmdKey) != 0 { s += "⌘" }
         let names: [Int: String] = [kVK_Space: "Space", kVK_Return: "Return", kVK_Tab: "Tab"]
@@ -25,9 +27,12 @@ final class HotKey {
         if let r = ref { UnregisterEventHotKey(r); ref = nil }
         if handler == nil {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, me in Unmanaged<HotKey>.fromOpaque(me!).takeUnretainedValue().pressed(); return noErr }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
+            InstallEventHandler(GetApplicationEventTarget(), { _, e, me in
+                let k = Unmanaged<HotKey>.fromOpaque(me!).takeUnretainedValue(); var i = EventHotKeyID()
+                GetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &i)
+                guard i.id == k.id else { return OSStatus(eventNotHandledErr) }; k.pressed(); return noErr }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
         }
-        return RegisterEventHotKey(code, mods, EventHotKeyID(signature: 0x4755_5931, id: 1), GetApplicationEventTarget(), 0, &ref) == noErr && ref != nil
+        return RegisterEventHotKey(code, mods, EventHotKeyID(signature: 0x4755_5931, id: id), GetApplicationEventTarget(), 0, &ref) == noErr && ref != nil
     }
 }
 

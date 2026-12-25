@@ -13,7 +13,7 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
     var guy: Guy!, host: PhoneHost!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
-    var testDir: String?, drive: Drive?
+    var testDir: String?, drive: Drive?, errands: Errands?, services: Services?, arms: Hands?, look2 = HotKey(), rest: Timer?
     let nW: CGFloat = 780, nH: CGFloat = 760, wW: CGFloat = 460, wH: CGFloat = 850
     private var notchBody: CGFloat = 220, grab: (NSPoint, NSPoint)?, held: (id: String, from: NSPoint, was: CGSize, rect: CGRect, moved: Bool)?
 
@@ -30,11 +30,15 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
             for (w, g) in [(s.notch!, s.notchGlass!), (s.widget!, s.widgetGlass!)] where w.isVisible { let i = s.inside(w, g); if NSEvent.pressedMouseButtons == 0, w.ignoresMouseEvents == i { w.ignoresMouseEvents = !i } } } }
         RunLoop.main.add(t, forMode: .common); watch = t
         dragged = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in self?.drag(e) ?? e }
+        let make = { [weak self] (s: Stage) in guard let s2 = self else { return }; s2.arms = Hands(s2.guy, s) }; make(testDir == nil ? RealStage() : FakeStage())
+        errands = Errands(guy); services = Services(guy); NSApp.servicesProvider = services
+        guy.showMemory = { [weak self] in self?.memory() }; guy.explain = { [weak self] in self?.explain() }; guy.follow = { [weak self] in self?.follow($0) }
+        look2.pressed = { [weak self] in MainActor.assumeIsolated { self?.explain() } }; _ = look2.register(14, 0x0A00)   // Option+Shift+E
         guy.onTheme = { [weak self] in self?.dress() }; dress()
         if let t = testDir { drive = Drive(self, t); drive?.watch() }
         guy.begin()
     }
-    func applicationWillTerminate(_ n: Notification) { host?.end(); guy?.end() }
+    func applicationWillTerminate(_ n: Notification) { errands?.end(); arms?.stop(quiet: true); host?.end(); guy?.end() }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { guy.summon(); return false }
 
     private func panel(_ w: CGFloat, _ h: CGFloat) -> FloatPanel {
@@ -143,6 +147,28 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
         let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); s.button?.image = NSImage(systemSymbolName: "circle.hexagongrid.circle", accessibilityDescription: "GUY"); let sm = NSMenu(); sm.delegate = self; s.menu = sm; menu = s
     }
     @objc func settings() { if guy.out { guy.dismiss() }; Win.show("settings", "GUY settings", SettingsView(guy: guy, host: host)) }
+    @objc func memory() { if guy.out, guy.mood == .idle { guy.dismiss() }; Win.show("memory", "What GUY remembers", Form { MemoryList(guy: guy) }.formStyle(.grouped).frame(width: 560, height: 480)) }
+    /// Looks once at what you've selected or what's under the pointer, and says what it is.
+    @objc func explain() {
+        let p = Eyes.pointer; guard let a = Eyes.front() else { return }
+        if !guy.out { guy.summon() }; guy.hush(); guy.ears.stop(); guy.mood = .thinking; guy.store.nextGroup()
+        Task { switch await Eyes.look(a, at: p) {
+            case .got(let s): guy.explainIt(s)
+            case .none(let w) where !w.isEmpty: guy.say(w)
+            case .none: if testDir == nil { Eyes.askToRead() }; guy.say("I can't see your screen yet. Turn GUY on under Accessibility, in Privacy and Security. Until then, select some text, right-click, and pick Services, then Ask GUY what this is.") } }
+    }
+    /// Explains whatever the pointer rests on, until you say stop.
+    func follow(_ on: Bool) {
+        rest?.invalidate(); rest = nil; guy.following = on; guard on else { guy.say("Alright, I'll stop."); return }
+        guard Eyes.canRead else { guy.following = false; explain(); return }
+        guy.say("Point at things. I'll keep it short."); var last = "", was = Eyes.pointer, still = Date()
+        rest = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }
+            let p = Eyes.pointer; if hypot(p.x - was.x, p.y - was.y) > 6 { was = p; still = Date(); return }
+            guard Date().timeIntervalSince(still) > 1.1, s.guy.mood != .thinking, s.guy.mood != .speaking, !s.guy.pointerInside(), let a = Eyes.front() else { return }
+            still = .distantFuture; Task { if case .got(let x) = await Eyes.look(a, at: p), s.guy.following { let k = x.what.isEmpty ? "\(Int(p.x / 60)),\(Int(p.y / 60))" : x.what; if k != last { last = k; if !s.guy.out { s.guy.summon() }; s.guy.ears.stop(); s.guy.explainIt(x) } }; still = Date() }
+        } }
+    }
+    @objc func flipHands() { if !guy.out { guy.summon() }; guy.hands(!guy.wakeOn) }
     @objc func call() { guy.summon() }
     @objc func flipTop() { onTop.toggle(); widgetLevel(); widget.orderFrontRegardless() }
     @objc func flipWidget() { widget.isVisible ? widget.orderOut(nil) : widget.orderFrontRegardless() }
@@ -150,10 +176,10 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
 extension App: NSMenuDelegate {
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
-        for (t, a, on) in [("Talk to GUY  \(guy.keyLabel)", #selector(call), false), ("Show the widget", #selector(flipWidget), widget.isVisible), ("Keep the widget on top", #selector(flipTop), onTop), ("Settings…", #selector(settings), false)] { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off }
-        let l = NSMenuItem(title: "Look", action: nil, keyEquivalent: ""), lm = NSMenu(); l.submenu = lm; m.insertItem(l, at: 3)
+        for (t, a, on) in [("Talk to GUY  \(guy.keyLabel)", #selector(call), false), ("What's this?  ⌥⇧E", #selector(explain), false), ("Hands-free", #selector(flipHands), guy.wakeOn), ("Show the widget", #selector(flipWidget), widget.isVisible), ("Keep the widget on top", #selector(flipTop), onTop), ("Settings…", #selector(settings), false)] { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off }
+        let l = NSMenuItem(title: "Look", action: nil, keyEquivalent: ""), lm = NSMenu(); l.submenu = lm; m.insertItem(l, at: 5)
         for t in Theme.allCases { let i = lm.addItem(withTitle: t.title, action: #selector(pickTheme), keyEquivalent: ""); i.target = self; i.representedObject = t.rawValue; i.state = Look.theme == t ? .on : .off }
-        if Look.theme == .core, !guy.spots.isEmpty { m.insertItem(withTitle: "Put the pieces back", action: #selector(tidy), keyEquivalent: "", at: 3).target = self }
+        if Look.theme == .core, !guy.spots.isEmpty { m.insertItem(withTitle: "Put the pieces back", action: #selector(tidy), keyEquivalent: "", at: 5).target = self }
         m.addItem(.separator()); m.addItem(withTitle: "Quit GUY", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 }

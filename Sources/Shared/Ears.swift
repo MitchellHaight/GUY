@@ -16,6 +16,11 @@ final class Ears {
     /// While GUY is talking, so he never hears himself.
     var muted = false
 
+    /// Hands-free: while he talks or works, the microphone stays open for one word only.
+    var guardStop = false, onStop: () -> Void = {}
+    /// Short commands that need no waiting for a pause.
+    var sure: (String) -> Bool = { _ in false }
+
     private var engine: AVAudioEngine?
     private var analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?, results: Task<Void, Never>?, session = 0
     private var fixed = "", soft = "", from = 0, changed = Date(), began = Date(), sent = false
@@ -29,16 +34,18 @@ final class Ears {
     private var want = 0
     static func allowed() -> Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
 
-    func start(_ m: Mode) {
+    func start(_ m: Mode, deaf: Bool = false) {
         want += 1; let w = want
         Task { @MainActor in
             let ok = if Self.fake { true } else { await AVCaptureDevice.requestAccess(for: .audio) }
             guard w == want else { return }   // stopped or restarted while macOS was asking
             guard ok else { onProblem(Device.mac ? "I can't hear you yet. Turn on GUY under System Settings, Privacy & Security, Microphone." : "I can't hear you yet. Turn on the microphone for GUY in Settings."); return }
-            mode = m; muted = false; level = 0
+            mode = m; muted = deaf; level = 0
             do { try await open(); guard w == want else { return }; try mic() } catch { stop(); onProblem("The microphone wouldn't start. \(error.localizedDescription)") }
         }
     }
+    /// Opens the microphone for "stop" and nothing else.
+    func onlyStop() { guard guardStop else { return }; start(.command, deaf: true) }
     func stop() {
         want += 1; mode = .off; level = 0; timer?.invalidate(); timer = nil
         engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil; close()
@@ -115,7 +122,7 @@ final class Ears {
         let db = 20 * log10(max(1e-6, sqrt(s / Float(max(1, b.frameLength)))))
         let m = mode, quiet = muted; DispatchQueue.main.async { self.level = quiet || m != .command ? 0 : max(0, min(1, (db + 50) / 38)) }
         lock.lock(); defer { lock.unlock() }
-        guard !muted, let f = format, let feed else { return }
+        guard !muted || guardStop, let f = format, let feed else { return }
         if conv == nil || conv!.inputFormat != b.format { conv = AVAudioConverter(from: b.format, to: f) }
         guard let k = conv, let o = Voice.convert(b, k, f) else { return }
         if mode == .wake {
@@ -139,6 +146,10 @@ final class Ears {
         if final { fixed += t; soft = "" } else { soft = t }
         changed = Date()
         let all = fixed + soft
+        if muted {
+            if guardStop, all.suffix(40).range(of: #"\bstop\b"#, options: [.regularExpression, .caseInsensitive]) != nil { fixed = ""; soft = ""; onStop() }
+            return
+        }
         if mode == .wake {
             let recent = String(all.suffix(160))
             if let r = Wake.match(recent, phrase: phrase, settled: final || soft.hasSuffix(".")) { woke(all, r) } else { wakeCheck = Wake.match(recent, phrase: phrase) == nil ? nil : Date() }
@@ -158,7 +169,7 @@ final class Ears {
             else if fixed.count > 1500, Date().timeIntervalSince(changed) > 4 { fixed = ""; Task { @MainActor in try? await open() } }
         } else if mode == .command, !sent {
             if command.isEmpty { if Date().timeIntervalSince(began) > 7 { sent = true; onSilence() } }
-            else if Date().timeIntervalSince(changed) > 1.15 { submit() }
+            else if Date().timeIntervalSince(changed) > (sure(command) ? 0.35 : 1.15) { submit() }
         }
     }
 }
