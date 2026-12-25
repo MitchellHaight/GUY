@@ -1,0 +1,24 @@
+# GUY handoff
+
+Read `PLAN.md` for the design and the rules. This file is the state of things.
+
+## Run it
+- `./build.sh` builds, signs and installs `~/Applications/GUY.app`. `./build.sh open` also starts it. After that it's a double-click.
+- `swift test` runs the core tests.
+- `.build/debug/GUY --snapshots previews` draws every screen without showing a window. Data in the `example-` pictures is made up, lives in memory, and is labelled.
+- `.build/debug/GUY --test <folder>` runs the real app on a throwaway memory with no microphone. Commands on standard input: `say <text>`, `hear <sound file>`, `key`, `mode <pane>`, `state`, `shot <name>`, `volume 0`, `unlocked`, `done`, `quit`. Add `-wake NO` or `-speak NO` to override settings. It speaks out loud unless you send `volume 0`, and an empty memory triggers the morning greeting.
+
+## Where things live
+- Memory: `~/Library/Application Support/GUY/guy.db`. Settings: defaults domain `local.guy`. Secrets: Keychain service `local.guy`.
+- `Sources/GuyCore` has no interface and holds the logic. `Sources/GUY` is the app; `Guy.swift` is the centre of it.
+
+## Learned the hard way
+- Actions from the brain run as they arrive, before the words. They used to run at the end, and cutting GUY off lost a task he'd said he'd saved.
+- Apple's recogniser needs `AssetInventory.reserve` first. When asked to finish early it sometimes returns only a full stop, so `Ears.heard` keeps the words it had.
+- `-key NO` settings arrive as text, so read them with `d.bool`, never `as? Bool`.
+- The orb draws on its own display link and stops when hidden. MTKView's own clock kept running for a window nobody could see.
+- GUY does nothing while the screen is locked. Reminders wait for the unlock.
+- Signing is ad hoc, so macOS may ask for permissions again after a rebuild. `GUY_SIGN="certificate name" ./build.sh` uses a real certificate.
+
+## Not done
+See "Waiting on the owner" in `PLAN.md`.

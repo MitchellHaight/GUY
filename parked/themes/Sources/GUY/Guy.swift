@@ -1,0 +1,390 @@
+import AppKit
+import GuyCore
+import SwiftUI
+
+enum WidgetMode: String, CaseIterable { case now, tasks, day, fitness, income
+    var title: String { switch self { case .now: "Now"; case .tasks: "Tasks"; case .day: "Day"; case .fitness: "Fitness"; case .income: "Income" } }
+}
+/// What sits beside the orb when he's out of the notch.
+enum Card: Equatable { case none, morning, tasks, agenda(Day), income(String), fitness, hour(Day, Int) }
+enum Pending: Equatable { case none, hour(Day, Int, String?), reason(Int), income(String) }
+enum Pushy: Int, CaseIterable { case silent, rare, hourly
+    var title: String { ["Only when I call", "Rarely", "Every hour"][rawValue] }
+    var blurb: String { ["He stays put. Reminders you set yourself still come through.", "Meetings starting in 5 minutes and your own reminders. He asks about your hours when you call him, or on the widget.", "Everything in Rarely, plus he comes out to ask what you did each hour. He waits if you're typing or in a meeting."][rawValue] }
+}
+
+/// GUY himself: what he knows, what he's doing, what he says next.
+@MainActor final class Guy: ObservableObject {
+    let store: Store, voice = Voice(), ears = Ears(), brain = Brain(), cal = CalendarLink(), key = HotKey()
+    private let d = UserDefaults.standard
+    /// A yes/no setting, or nil if the owner never touched it.
+    private func set(_ k: String) -> Bool? { d.object(forKey: k) == nil ? nil : d.bool(forKey: k) }
+
+    // On screen
+    @Published var mood: Mood = .idle
+    @Published var heard = ""
+    @Published var reply = ""
+    @Published var card: Card = .none
+    @Published var out = false
+    @Published var typing = false
+    @Published var mode: WidgetMode = .now
+    @Published var version = 0            // bumped on every change to the store
+    @Published var meetings: [Meeting] = []
+    @Published var calendarProblem: String?
+    @Published var calendarAt: Date?
+    @Published var brains: [BrainChoice] = []
+    @Published var looking = true
+    @Published var problem: String?
+    @Published var pending: Pending = .none
+    @Published var now = Date()
+    @Published var viewDay = Day(Date())
+    @Published var keyTaken = false
+    @Published var report: IncomeReport?   // the last month worked out, with its working
+    @Published var voiceboxVoices: [String]?
+
+    var openPanel: () -> Void = {}, closePanel: () -> Void = {}, openSettings: () -> Void = {}
+    var pointerInside: () -> Bool = { false }
+    private var beat: Timer?, leave: DispatchWorkItem?, askedMeetings = Set<String>(), askedHour = "", turn = 0, aloud = false
+    private var uninvited = false   // he came out on his own, so nobody has agreed to talk to him yet
+    private var overhearing = false // the microphone reopened after a reply, so this may be other people talking
+    var locked = ((CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Int) == 1
+
+    // Settings
+    var source: CalendarLink.Source { get { .init(rawValue: d.string(forKey: "calendar") ?? "") ?? .none } set { d.set(newValue.rawValue, forKey: "calendar"); objectWillChange.send(); refreshCalendar() } }
+    var pushy: Pushy { get { Pushy(rawValue: d.object(forKey: "pushy") as? Int ?? 1) ?? .rare } set { d.set(newValue.rawValue, forKey: "pushy"); objectWillChange.send() } }
+    var wakeOn: Bool { get { set("wake") ?? true } set { d.set(newValue, forKey: "wake"); objectWillChange.send(); if !out { ears.rest(wake: newValue) } } }
+    var phrase: String { get { d.string(forKey: "phrase") ?? "Hey GUY" } set { let t = newValue.trimmingCharacters(in: .whitespaces); d.set(t.isEmpty ? nil : t, forKey: "phrase"); ears.phrase = phrase; objectWillChange.send() } }
+    var speak: Bool { get { set("speak") ?? true } set { d.set(newValue, forKey: "speak"); objectWillChange.send(); if !newValue { voice.stop() } } }
+    var brainID: String { get { d.string(forKey: "brain") ?? "" } set { d.set(newValue, forKey: "brain"); objectWillChange.send() } }
+    var watchApps: Bool { get { set("watchApps") ?? true } set { d.set(newValue, forKey: "watchApps"); objectWillChange.send() } }
+    var metric: Bool { get { set("metric") ?? (Locale.current.measurementSystem == .metric) } set { d.set(newValue, forKey: "metric"); objectWillChange.send() } }
+    var useVoicebox: Bool { get { d.bool(forKey: "voicebox") } set { d.set(newValue, forKey: "voicebox"); voice.engine = newValue ? .voicebox : .mac; objectWillChange.send() } }
+    var voiceProfile: String { get { d.string(forKey: "voiceProfile") ?? "" } set { d.set(newValue, forKey: "voiceProfile"); voice.profile = newValue; objectWillChange.send() } }
+    var hotkey: (UInt32, UInt32) {
+        get { (UInt32(d.object(forKey: "keyCode") as? Int ?? 5), UInt32(d.object(forKey: "keyMods") as? Int ?? 0x0A00)) }   // Option+Shift+G
+        set { d.set(Int(newValue.0), forKey: "keyCode"); d.set(Int(newValue.1), forKey: "keyMods"); keyTaken = !key.register(newValue.0, newValue.1); objectWillChange.send() }
+    }
+    var keyLabel: String { HotKey.label(hotkey.0, hotkey.1) }
+    var brainNow: BrainChoice? { brains.first { $0.id == brainID } ?? brains.first }
+    var connected: Bool { source != .none && calendarAt != nil }
+    var today: Day { Day(now) }
+
+    init(store: Store) {
+        self.store = store
+        store.changed = { [weak self] in DispatchQueue.main.async { self?.version += 1 } }
+        voice.engine = d.bool(forKey: "voicebox") ? .voicebox : .mac; voice.profile = d.string(forKey: "voiceProfile") ?? ""
+        ears.phrase = phrase
+        ears.onWake = { [weak self] _ in self?.summon(byVoice: true) }
+        ears.onPartial = { [weak self] t in self?.heard = t }
+        ears.onFinal = { [weak self] t in self?.take(t) }
+        ears.onSilence = { [weak self] in self?.quiet() }
+        ears.onProblem = { [weak self] t in self?.problem = t; if self?.mood == .listening { self?.mood = .idle } }
+        voice.onIdle = { [weak self] in self?.finishedTalking() }
+        key.pressed = { [weak self] in MainActor.assumeIsolated { self?.hotkeyPressed() } }
+    }
+    /// Everything that runs while the app is open. All of it stops when the app quits.
+    func begin() {
+        let k = hotkey; keyTaken = !key.register(k.0, k.1)
+        try? store.rollOver(); store.forgetTalk(before: Date().addingTimeInterval(-86400)); refreshCalendar(); findBrains(); workOutIncome(today.month)
+        if wakeOn, !locked { ears.start(.wake) }
+        Task { voiceboxVoices = await Voice.voicebox() }
+        beat = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulse(20) } }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refreshCalendar(); if self?.wakeOn == true, self?.out == false, self?.locked == false { self?.ears.start(.wake) } } }
+        // Locked means the owner isn't here: no listening, no talking. Anything due waits for the unlock.
+        let n = DistributedNotificationCenter.default()
+        n.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; s.locked = true; if s.out { s.dismiss() }; s.ears.stop() } }
+        n.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; s.locked = false; if s.wakeOn, !s.out { s.ears.start(.wake) }; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { s.pulse(0) } } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { self.morningIfNew() }
+    }
+    func end() { beat?.invalidate(); ears.stop(); voice.stop(); brain.shutDown() }
+    func findBrains() { looking = true; Task.detached { let b = Brain.detect(); await MainActor.run { self.brains = b; self.looking = false } } }
+
+    // MARK: Coming out and going back
+    func hotkeyPressed() {
+        if !out { summon(); return }
+        switch mood {
+        case .speaking, .pushing, .thinking: hush(); listen()      // cut in
+        case .listening where !heard.isEmpty: ears.submit()
+        default: dismiss()
+        }
+    }
+    func summon(byVoice: Bool = false) {
+        leave?.cancel(); problem = nil; heard = ""; reply = ""; now = Date()
+        if !out { card = .none; pending = .none }
+        uninvited = false; out = true; openPanel(); NSSound(named: "Tink")?.play()
+        if byVoice { mood = .listening } else { listen() }
+        brain.warmUp(brainNow, system: Persona.system)
+        // One honest question while he's here, instead of popping up for it later.
+        if case .none = pending, let h = missingHour() { pending = .hour(h.0, h.1, h.2); aloud = false; card = .hour(h.0, h.1) }
+    }
+    func overhear() { overhearing = true }
+    func listen() { overhearing = false; heard = ""; typing = false; mood = .listening; ears.start(.command) }
+    func type() { typing = true; overhearing = false; ears.stop(); mood = .idle; leave?.cancel() }
+    func hush() { turn += 1; voice.stop(); brain.cancel() }
+    func dismiss() {
+        hush(); leave?.cancel(); out = false; typing = false; mood = .idle; pending = .none; heard = ""; closePanel()
+        ears.rest(wake: wakeOn)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in if self?.out == false { self?.brain.cool() } }
+    }
+    private func quiet() { if case .none = card, reply.isEmpty { dismiss() } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(6) } }
+    private func leaveSoon(_ s: Double) {
+        leave?.cancel()
+        let w = DispatchWorkItem { [weak self] in guard let self, self.out, !self.typing, self.mood == .idle || self.mood == .listening && self.heard.isEmpty else { return }
+            self.pointerInside() ? self.leaveSoon(3) : self.dismiss() }
+        leave = w; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
+    }
+
+    // MARK: Talking
+    func say(_ t: String, mood m: Mood = .speaking, keep: Bool = false) {
+        if !keep { reply = t }
+        store.said("guy", t); mood = m
+        if speak { ears.muted = true; voice.say(t) } else { finishedTalking() }
+    }
+    private func finishedTalking() {
+        guard out, mood != .thinking else { return }
+        // Stay open for a comeback, without needing the wake phrase again.
+        if typing { mood = .idle; return }
+        // Unless he asked something, talk in the room isn't for him. "Hey GUY" still works.
+        if uninvited, pending == .none { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(8); return }
+        if speak || pending != .none { listen(); overhearing = true; leaveSoon(10) } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(12) }
+    }
+    func take(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }
+        turn += 1; now = Date(); ears.stop(); uninvited = false; heard = t; reply = ""; problem = nil; leave?.cancel(); voice.stop(); store.said("me", t)
+        let open = (try? store.openTasks()) ?? [], i = Quick.parse(t, open: open, now: now)
+        if settle(t, i) { return }
+        guard let i else { think(t); return }
+        do {
+            switch i {
+            case .next: card = .agenda(today); say(Persona.next(meetings, connected: connected, now: now, seed: today.d) + stale)
+            case .agenda(let day): card = .agenda(day); say(Persona.agenda(meetings, day, connected: connected, now: now) + stale)
+            case .tasks: card = .tasks; say(Persona.tasks(open, today: today))
+            case .avoiding:
+                let a = try store.avoiding(); card = .tasks
+                if let a, a.streak >= 3, a.reason == nil { try store.markCalledOut(a.id); pending = .reason(a.id); say(Persona.avoid(a, today: today), mood: .pushing) } else { say(Persona.avoid(a, today: today)) }
+            case .income(let m): askIncome(m)
+            case .show(let v): mode = WidgetMode(rawValue: v) ?? .now; say(Persona.pick(["There you go.", "It's on the widget."], turn))
+            case .addTask(let title, let due, let at):
+                try store.addTask(title, due: due, remind: at); card = .tasks
+                say(at.map { "Right. I'll get you \(Day($0) == today ? "" : Say.day(Day($0), today: today) + " ")at \(Say.time($0))." } ?? (due.map { "\(title), \(Say.day($0, today: today)). It's on the list." } ?? "On the list. It's got no date, so it'll drift."))
+            case .finished(let id):
+                let s = try store.task(id)?.streak ?? 0; try store.setDone(id, true); card = .tasks
+                let left = try store.openTasks().filter { $0.due.map { $0 <= today } ?? false }.count
+                say((s >= 3 ? "Finally. Good." : "Good.") + (left == 0 ? " That's today's list done." : " \(left) left today."))
+            case .logHour(let h, let what): try store.logHour(today, h, what, origin: "told"); card = .hour(today, h); say("Logged. \(Say.span(h)), \(what.prefix(1).lowercased() + what.dropFirst()).")
+            case .run(let m, let min):
+                try store.add(Workout(start: now.addingTimeInterval(-min * 60), kind: "Run", minutes: min, meters: m)); card = .fitness
+                say("\(Say.distance(m, metric: metric)) in \(Say.minutes(min)). \(Say.pace(minutes: min, meters: m, metric: metric).map { "That's \($0). " } ?? "")Logged. How did it feel?")
+            case .dismiss: dismiss()
+            case .yes, .no: think(t)
+            }
+        } catch { say("That didn't save. \(error.localizedDescription)") }
+    }
+    private var stale: String {
+        guard connected, let p = calendarProblem, let at = calendarAt else { return "" }
+        _ = p; return " That's as of \(Say.time(at)). I can't reach the calendar right now."
+    }
+    /// If he'd asked something, this may be the answer. True when it's dealt with.
+    private func settle(_ t: String, _ i: Intent?) -> Bool {
+        let p = pending
+        let asks = t.hasSuffix("?") || t.range(of: #"^(what|when|why|how|who|where|can|could|should|do|does|is|are|show|add|remind)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        do {
+            switch p {
+            case .none: return false
+            case .hour(let day, let h, let g):
+                if i == .yes, let g { try store.logHour(day, h, g, origin: "confirmed"); pending = .none; card = .hour(day, h); say("Logged."); return true }
+                if i == .no || i == .yes { pending = .hour(day, h, nil); aloud = true; say("What was it, then?"); return true }
+                pending = .none
+                if i != nil || asks { return false }
+                // The question was only on screen, so this might be about something else. Let him work out which.
+                if !aloud, brainNow != nil { think(t, note: "The screen was quietly asking what \(Persona.name) did \(Say.span(h)) today (hour \(h))\(g.map { ", guessing \($0)" } ?? ""). If this answers that, use log_hour. If it's about something else, ignore the question."); return true }
+                try store.logHour(day, h, t.prefix(1).uppercased() + t.dropFirst(), origin: "told"); card = .hour(day, h); say("Got it. \(Say.span(h)) is down."); return true
+            case .reason(let id):
+                if i != nil || asks { if i != .yes && i != .no { pending = .none; return false } }
+                try store.explain(id, t); pending = .none
+                think(t, note: "\(Persona.name) is answering your question about why task id \(id) keeps slipping. The app has already saved the reason, so don't use explain_task.")
+                return true
+            case .income(let m):
+                if i == .yes { pending = .none; confirmIncome(m, aloud: true); return true }
+                if i == .no { pending = .none; mode = .income; say("Then one of the records is off. They're on the widget. Fix the wrong one and ask me again."); return true }
+                if i != nil { pending = .none }
+                return false
+            }
+        } catch { say("That didn't save. \(error.localizedDescription)"); return true }
+    }
+
+    // MARK: Thinking
+    private func think(_ t: String, note: String? = nil, again: Bool = false) {
+        guard let b = brainNow else {
+            say(looking ? "Give me a second. I'm still waking up." : "I haven't got a brain to think with. Sign in to Claude Code, then have a look in settings."); return
+        }
+        mood = .thinking; let me = turn
+        let from = today.adding(-14).start()
+        let ctx = Persona.context(now: now, meetings: meetings, calendar: connected, open: (try? store.openTasks()) ?? [], hours: (try? store.hours(today)) ?? [], workouts: (try? store.workouts(from: from, to: now)) ?? [], report: report?.month == today.month ? report : nil, confirmed: (try? store.confirmed(today.month)) ?? [], facts: (try? store.facts()) ?? [], talk: ((try? store.recentTalk(13, since: now.addingTimeInterval(-5400))) ?? []).dropLast(), metric: metric, said: t) + (overhearing ? "\n(You heard this in the room just after your last reply. If it plainly wasn't meant for you, such as people talking to each other, half a phone call or the TV, write only <<{\"do\":\"ignore\"}>> and no words. If it could be for you, answer it.)" : "") + (note.map { "\n(\($0))" } ?? "")
+        var s = ReplyStream(), began = false, all = "", failed = 0
+        // Changes happen the moment they arrive, before he says they're done, so cutting him off can't lose one.
+        var notForHim = false, did = 0
+        let doIt = { [weak self] in if s.actions.contains(where: { $0["do"] as? String == "ignore" }) { notForHim = true; _ = s.takeActions() }; did += s.actions.count; failed += self?.act(s.takeActions()) ?? 0 }
+        let speakUp: ([String]) -> Void = { [weak self] lines in guard let self else { return }
+            for l in lines { all += (all.isEmpty ? "" : " ") + l; if !began { began = true; self.mood = .speaking }; if self.speak { self.ears.muted = true; self.voice.say(l) } }
+            self.reply = s.shown.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        brain.ask(b, system: Persona.system, prompt: ctx, text: { piece in DispatchQueue.main.async { guard me == self.turn else { return }; let lines = s.feed(piece); doIt(); speakUp(lines) } }, done: { bad in
+            DispatchQueue.main.async {
+                guard me == self.turn else { return }
+                speakUp(s.finish()); doIt()
+                let wrong = failed == 0 ? nil : "Actually, hold on. \(failed == 1 ? "One part of that" : "Some of that") didn't go through. Check the widget."
+                if !all.isEmpty { self.store.said("guy", all) }
+                if let w = wrong { self.say(w, keep: !all.isEmpty) }
+                else if let bad, all.isEmpty { self.problem = bad; self.mood = .speaking; self.say("My brain's not answering. \(b.label) said no.") }
+                else if notForHim { self.dismiss() }
+                else if all.isEmpty, did == 0 {   // nothing said and nothing changed: never call that done
+                    again ? self.say("I lost that one. Say it again?") : self.think(t, note: note, again: true)
+                }
+                else if all.isEmpty { self.say("Done.") }
+                else if !self.speak || !self.voice.speaking { self.finishedTalking() }
+            }
+        })
+    }
+    /// Carries out what the model asked for, checking each one first. Returns how many didn't work.
+    private func act(_ l: [[String: Any]]) -> Int {
+        var failed = 0
+        for a in l {
+            func s(_ k: String) -> String? { (a[k] as? String).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }
+            func n(_ k: String) -> Double? { (a[k] as? NSNumber)?.doubleValue ?? (a[k] as? String).flatMap(Double.init) }
+            do {
+                let id = n("id").map(Int.init), known = try id.flatMap { try store.task($0) } != nil
+                var ok = false
+                switch s("do") {
+                case "add_task":
+                    var at: Date?
+                    if let r = s("remind") { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd'T'HH:mm"; at = f.date(from: String(r.prefix(16))); if at == nil || at! < Date() { failed += 1; continue } }
+                    if let t = s("title") { ok = try store.addTask(t, due: s("due").flatMap { Day($0) } ?? at.map { Day($0) }, remind: at) != nil; card = .tasks }
+                case "finish_task": if known { try store.setDone(id!, true); ok = true; card = .tasks }
+                case "move_task": if known, let d = s("due").flatMap({ Day($0) }), d >= today { try store.move(id!, to: d); ok = true; card = .tasks }
+                case "drop_task": if known { try store.drop(id!); ok = true; card = .tasks }
+                case "explain_task": if known, let w = s("why") { try store.explain(id!, w); ok = true }
+                case "log_hour": if let h = n("hour").map(Int.init), (0..<24).contains(h), let t = s("text"), let d = Day(s("day") ?? today.description), d <= today { try store.logHour(d, h, t, origin: "told"); ok = true; card = .hour(d, h) }
+                case "log_workout":
+                    let d = Day(s("day") ?? today.description) ?? today, tm = (s("time") ?? "").split(separator: ":").compactMap { Int($0) }, mins = n("minutes") ?? 0
+                    let at = tm.count == 2 && (0..<24).contains(tm[0]) && (0..<60).contains(tm[1]) ? d.at(tm[0], tm[1]) : d == today ? now.addingTimeInterval(-mins * 60) : d.at(12)
+                    if let k = s("kind"), mins > 0, mins < 1440, at <= Date().addingTimeInterval(60) {
+                        let sets = (a["sets"] as? [[String: Any]] ?? []).compactMap { x -> Workout.Set? in guard let e = x["exercise"] as? String, let r = (x["reps"] as? NSNumber)?.intValue else { return nil }; return .init(exercise: e, reps: r, kg: (x["kg"] as? NSNumber)?.doubleValue ?? 0) }
+                        try store.add(Workout(start: at, kind: k.prefix(1).uppercased() + k.dropFirst(), minutes: mins, meters: n("distance_m"), effort: n("effort").map { min(10, max(1, Int($0))) }, feel: s("feel") ?? "", sets: sets)); ok = true; card = .fitness
+                    }
+                case "add_income":
+                    if let b = try store.businesses().first(where: { $0.name.lowercased() == s("business")?.lowercased() && $0.source == "typed" }), let d = Day(s("day") ?? today.description), let c = (a["amount"] as? NSNumber).flatMap({ Income.cents($0.stringValue) }) ?? s("amount").flatMap(Income.cents) { try store.addIncome(b.id, d, cents: c); ok = true; workOutIncome(d.month) }
+                case "remember": if let t = s("text") { try store.remember(t); ok = true }
+                case "show": if let v = s("view").flatMap({ WidgetMode(rawValue: $0) }) { mode = v; ok = true }
+                default: break
+                }
+                if !ok { failed += 1 }
+            } catch { failed += 1 }
+        }
+        return failed
+    }
+
+    // MARK: Income
+    /// Reads every business's own source again and adds up the month.
+    func build(_ month: String) async -> IncomeReport {
+        var lines: [IncomeLine] = []
+        for b in (try? store.businesses()) ?? [] {
+            switch b.source {
+            case "csv":
+                do { let t = try String(contentsOfFile: b.ref, encoding: .utf8), r = Income.sumCSV(t, column: b.metric, month: month); lines.append(.init(business: b, cents: r.cents, working: r.working)) }
+                catch { lines.append(.init(business: b, cents: nil, working: "I can't open \((b.ref as NSString).lastPathComponent).")) }
+            case "url":
+                let parts = b.ref.components(separatedBy: " ")
+                guard month == today.month else { lines.append(.init(business: b, cents: nil, working: "That link only gives the current month.")); continue }
+                guard parts.count == 2, let u = URL(string: parts[0]), u.scheme == "https" else { lines.append(.init(business: b, cents: nil, working: "The link isn't a safe https address.")); continue }
+                var r = URLRequest(url: u); r.timeoutInterval = 12; r.cachePolicy = .reloadIgnoringLocalCacheData
+                if let k = Keychain.get("business.\(b.id)") { r.setValue("Bearer \(k)", forHTTPHeaderField: "Authorization") }
+                if let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200, let c = Income.json(d, path: parts[1]) { lines.append(.init(business: b, cents: c, working: "\(parts[1]) from \(u.host ?? "the link"), read just now")) }
+                else { lines.append(.init(business: b, cents: nil, working: "\(u.host ?? "The link") didn't give me a number.")) }
+            default:
+                let r = (try? store.income(b.id, month: month)) ?? []
+                lines.append(.init(business: b, cents: r.reduce(0) { $0 + $1.cents }, working: r.isEmpty ? "nothing logged" : r.count > 4 ? "\(r.count) amounts you logged" : r.map { Say.money($0.cents, b.currency) }.joined(separator: " + ")))
+            }
+        }
+        return IncomeReport(month: month, lines: lines)
+    }
+    func workOutIncome(_ month: String) { Task { report = await build(month) } }
+    private func askIncome(_ m: String) {
+        mood = .thinking; let me = turn
+        Task { let r = await build(m); guard me == turn else { return }
+            report = r; mode = .income; card = .income(m)
+            let c = (try? store.confirmed(m)) ?? [], agreed = !c.isEmpty && !c.contains { Income.drift($0, r) != nil }
+            pending = r.totals.isEmpty || r.empty || agreed ? .none : .income(m)
+            say(Persona.income(r, confirmed: c))
+        }
+    }
+    /// Recorded only if the sources still give the figure the owner was shown.
+    func confirmIncome(_ m: String, aloud: Bool = false) {
+        guard let shown = report, shown.month == m, !shown.totals.isEmpty else { return }
+        Task {
+            let again = await build(m)
+            guard again == shown else { report = again; if aloud { pending = .income(m); say("Hold on, that just changed. " + Persona.income(again, confirmed: [])) }; return }
+            do {
+                for t in shown.totals { try store.confirmMonth(m, currency: t.currency, cents: t.cents, work: shown.working) }
+                if aloud { say("Agreed. \(Say.monthName(m)) is recorded.") }
+            } catch { if aloud { say("That didn't save. \(error.localizedDescription)") } else { problem = error.localizedDescription } }
+        }
+    }
+
+    // MARK: Calendar
+    func refreshCalendar() {
+        guard source != .none else { meetings = []; calendarAt = nil; calendarProblem = nil; return }
+        let s = source, a = Day(Date()).adding(-7).start(), b = Day(Date()).adding(15).start()
+        Task {
+            do { let m = try await cal.fetch(s, from: a, to: b); guard s == source else { return }; meetings = m; calendarAt = Date(); calendarProblem = nil }
+            catch { calendarProblem = error.localizedDescription }
+        }
+    }
+
+    // MARK: Hours
+    /// The latest finished hour today with nothing written down, if GUY was there for it. He asks about each one once.
+    private func missingHour(ask: Bool = true) -> (Day, Int, String?)? {
+        let h = Calendar.current.component(.hour, from: now) - 1
+        guard h >= 6, h <= 22, let l = try? store.hours(today), !l.contains(where: { $0.hour == h }) else { return nil }
+        let k = "\(today)-\(h)"; if ask { guard askedHour != k else { return nil }; askedHour = k }
+        return (today, h, guess(today, h))
+    }
+    func guess(_ day: Day, _ h: Int) -> String? { (try? store.guess(day, h, meetings: meetings)) ?? nil }
+    /// For the widget: the same question, sitting quietly until it's answered.
+    var openHour: (Day, Int, String?)? { missingHour(ask: false) }
+
+    // MARK: The clock
+    private var idle: Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
+    private var typingNow: Bool { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 15 }
+    private func pulse(_ s: Double) {
+        let was = Day(now); now = Date()
+        if watchApps, idle < 120, let a = NSWorkspace.shared.frontmostApplication?.localizedName, a != "loginwindow" { try? store.addUse(a, from: now.addingTimeInterval(-s), to: now) }
+        if Day(now) != was { try? store.rollOver(); store.forgetTalk(before: now.addingTimeInterval(-86400)); viewDay = today; workOutIncome(today.month) }
+        if now.timeIntervalSince(calendarAt ?? .distantPast) > 300, source != .none { refreshCalendar() }
+        morningIfNew()
+        guard !out, !locked else { return }
+        if let r = (try? store.dueReminders(now: now))?.first { come(Persona.pick(["You asked me to remind you. \(r.title).", "\(r.title). Now."], today.d), card: .tasks); return }
+        guard pushy != .silent, idle < 300 else { return }
+        if let m = Meeting.next(meetings, now: now), m.start.timeIntervalSince(now) <= 300, askedMeetings.insert(m.id).inserted {
+            come("\(m.title) \(Say.gap(m.start.timeIntervalSince(now))).\(m.link != nil ? " The link's on the card." : "")", card: .agenda(today)); return
+        }
+        let minute = Calendar.current.component(.minute, from: now)
+        if pushy == .hourly, minute < 20, !typingNow, Meeting.current(meetings, now: now) == nil, let h = missingHour() {
+            pending = .hour(h.0, h.1, h.2); aloud = true; come(Persona.askHour(h.1, guess: h.2, seed: h.1), card: .hour(h.0, h.1))
+        }
+    }
+    /// He comes out on his own.
+    private func come(_ t: String, card c: Card, mood m: Mood = .speaking) {
+        leave?.cancel(); heard = ""; reply = ""; problem = nil; card = c; uninvited = true; out = true; openPanel(); ears.stop()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { if self.out { self.say(t, mood: m) } }
+    }
+    func morningIfNew() {
+        guard !out, !locked, store.get("morning") != today.description, Calendar.current.component(.hour, from: now) >= 4, idle < 60 else { return }
+        guard source == .none || calendarAt != nil || calendarProblem != nil else { return }   // wait for the calendar's first answer
+        store.set("morning", today.description); try? store.rollOver()
+        let open = (try? store.openTasks()) ?? [], c = (try? store.callOut()) ?? nil
+        let l = Persona.morning(now: now, meetings: meetings, connected: connected, open: open, avoiding: (try? store.avoiding()) ?? nil, callOut: c, lastWorkout: (try? store.workouts(from: today.start(), to: now))?.first)
+        if let c { try? store.markCalledOut(c.id); pending = .reason(c.id) }
+        come(l.joined(separator: " "), card: .morning, mood: c == nil ? .speaking : .pushing)
+    }
+}

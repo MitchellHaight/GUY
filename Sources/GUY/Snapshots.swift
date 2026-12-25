@@ -1,0 +1,67 @@
+import AppKit
+import GuyCore
+import SwiftUI
+
+/// Pictures of the real screens, drawn off screen. The example data lives in a throwaway database in memory
+/// and is labelled in each file name. It never touches the owner's own.
+@MainActor enum Snapshots {
+    static func run(to dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let sheet = NSImage(size: NSSize(width: 1500, height: 300), flipped: false) { r in
+            NSGradient(colors: [NSColor(white: 0.10, alpha: 1), NSColor(srgbRed: 0.12, green: 0.24, blue: 0.27, alpha: 1)])!.draw(in: r, angle: 60)
+            for (n, m) in Mood.allCases.enumerated() { OrbRenderer.still(m, px: 600, time: 4.2 + Float(n) * 3, level: m == .listening ? 0.5 : m == .speaking ? 0.8 : m == .pushing ? 0.45 : 0, gaze: [0.4, -0.3])?.draw(in: NSRect(x: n * 300, y: 0, width: 300, height: 300)) }
+            return true
+        }
+        save(sheet, dir + "/orb-moods.png")
+        let blank = Guy(store: try! Store(path: ":memory:")); blank.looking = false
+        for m in WidgetMode.allCases { blank.mode = m; widget(blank, dir + "/empty-\(m.rawValue).png") }
+        blank.out = true; blank.mood = .listening; notch(blank, dir + "/notch-listening.png")
+
+        let g = Guy(store: try! Store(path: ":memory:")), s = g.store, t = g.today; g.looking = false
+        _ = try! s.addTask("Example: call the bank", due: t.adding(-4)); _ = try! s.addTask("Example: send the invoice", due: t); _ = try! s.addTask("Example: book a dentist", due: t.adding(2)); _ = try! s.addTask("Example: sort the garage")
+        try! s.rollOver()
+        g.now = t.at(14, 35); g.meetings = [Meeting(id: "1", title: "Example meeting", start: t.at(15), end: t.at(15, 30), link: URL(string: "https://example.com")), Meeting(id: "2", title: "Example dinner", start: t.at(19), end: t.at(21))]; g.calendarAt = g.now
+        try! s.logHour(t, 9, "Example: editing", origin: "told"); try! s.logHour(t, 10, "Example: email", origin: "confirmed"); try! s.addUse("Example app", from: t.at(13), to: t.at(14))
+        for (i, m) in [31.0, 26.5, 0, 48, 28, 33, 61, 40].enumerated() where m > 0 { try! s.add(Workout(start: t.adding(-7 * i).at(6), kind: "Run", minutes: m, meters: m * 185, effort: 6, feel: i == 0 ? "Example: legs heavy, finished strong" : "")) }
+        let b = try! s.addBusiness(name: "Example business"); for (d, c) in [(1, 120000), (2, 45050)] { try! s.addIncome(b, Day(y: t.y, m: t.m, d: d), cents: c) }
+        let last = Day(y: t.y, m: t.m, d: 1).adding(-1).month; try! s.confirmMonth(last, currency: "USD", cents: 98000, work: "")
+        g.report = IncomeReport(month: t.month, lines: [.init(business: try! s.businesses()[0], cents: 165050, working: "$1,200 + $450.50")])
+        UserDefaults.standard.setVolatileDomain(["calendar": "mac"], forName: UserDefaults.argumentDomain)
+        for m in WidgetMode.allCases { g.mode = m; widget(g, dir + "/example-\(m.rawValue).png") }
+        g.out = true; g.mood = .pushing; g.card = .morning
+        g.reply = Persona.morning(now: t.at(7), meetings: g.meetings, connected: true, open: try! s.openTasks(), avoiding: try! s.avoiding(), callOut: try! s.callOut(), lastWorkout: nil).joined(separator: " "); notch(g, dir + "/notch-example-morning.png")
+        g.mood = .speaking; g.card = .hour(t, 13); g.pending = .hour(t, 13, "Example app"); g.reply = Persona.askHour(13, guess: "Example app"); notch(g, dir + "/notch-example-hour.png")
+        g.card = .income(t.month); g.reply = Persona.income(g.report!, confirmed: []); notch(g, dir + "/notch-example-income.png")
+    }
+    /// The app icon: the orb on dark glass.
+    static func icon(to dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for (n, px) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2x", 64), ("128x128", 128), ("128x128@2x", 256), ("256x256", 256), ("256x256@2x", 512), ("512x512", 512), ("512x512@2x", 1024)] {
+            let k = CGFloat(px), r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)
+            let b = NSRect(x: k * 0.098, y: k * 0.098, width: k * 0.804, height: k * 0.804), p = NSBezierPath(roundedRect: b, xRadius: k * 0.18, yRadius: k * 0.18)
+            NSGradient(colors: [NSColor(srgbRed: 0.02, green: 0.05, blue: 0.07, alpha: 1), NSColor(srgbRed: 0.10, green: 0.21, blue: 0.24, alpha: 1)])!.draw(in: p, angle: 70)
+            NSColor(white: 0.95, alpha: 0.5).setStroke(); p.lineWidth = max(0.5, k * 0.006); p.stroke()
+            OrbRenderer.still(.idle, px: 1024, time: 4.2, level: 0.35, gaze: [0.3, -0.2])?.draw(in: b.insetBy(dx: k * 0.01, dy: k * 0.01))
+            NSGraphicsContext.restoreGraphicsState()
+            if let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: "\(dir)/icon_\(n).png")) }
+        }
+    }
+    static func save(_ i: NSImage, _ p: String) { if let t = i.tiffRepresentation, let r = NSBitmapImageRep(data: t), let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: p)) } }
+    /// A real, never-shown window, so text fields and menus draw as they do in the app.
+    private static func render(_ v: some View, _ p: String) {
+        let h = NSHostingView(rootView: v.environment(\.still, true).environment(\.colorScheme, .dark).fixedSize())
+        h.frame = NSRect(origin: .zero, size: h.fittingSize)
+        let w = NSWindow(contentRect: h.frame, styleMask: .borderless, backing: .buffered, defer: false); w.appearance = NSAppearance(named: .darkAqua); w.contentView = h
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25)); h.frame = NSRect(origin: .zero, size: h.fittingSize); h.layoutSubtreeIfNeeded(); shot(h, p)
+    }
+    static func shot(_ v: NSView, _ p: String) {
+        let k = 2.0, r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.bounds.width * k), pixelsHigh: Int(v.bounds.height * k), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        r.size = v.bounds.size; v.cacheDisplay(in: v.bounds, to: r); if let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: p)) }
+    }
+    static var wall: LinearGradient { LinearGradient(colors: [Color(0x8A6A54), Color(0x41605C), Color(0x1E3440)], startPoint: .topLeading, endPoint: .bottomTrailing) }
+    /// Stands in for the glass, which only the window server can draw.
+    static func pane(_ s: some InsettableShape) -> some View { s.fill(Color(0x08161D, 0.74)).overlay(s.strokeBorder(Look.ink.opacity(0.78), lineWidth: 1.3)).overlay(s.inset(by: 7).strokeBorder(Look.ink.opacity(0.2), lineWidth: 0.9)) }
+    static func widget(_ g: Guy, _ p: String) { render(WidgetView(guy: g).background(pane(RoundedRectangle(cornerRadius: 34, style: .continuous))).padding(24).background(wall), p) }
+    static func notch(_ g: Guy, _ p: String) { render(NotchView(guy: g).background(pane(UnevenRoundedRectangle(bottomLeadingRadius: 42, bottomTrailingRadius: 42))).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) }.padding([.horizontal, .bottom], 28).background(wall), p) }
+}

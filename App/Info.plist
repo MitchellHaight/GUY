@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>GUY</string>
+<key>CFBundleDisplayName</key><string>GUY</string>
+<key>CFBundleIdentifier</key><string>local.guy</string>
+<key>CFBundleExecutable</key><string>GUY</string>
+<key>CFBundleIconFile</key><string>GUY</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSMultipleInstancesProhibited</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>GUY listens when you call him. Everything is turned into text on this Mac and no sound is saved.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>GUY turns what you say into text on this Mac.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>GUY reads your meetings so he can tell you what's next. He never changes them.</string>
+<key>NSAppleEventsUsageDescription</key><string>GUY reads the notes you pick so you can bring your to-dos over. He never changes your notes.</string>
+</dict></plist>

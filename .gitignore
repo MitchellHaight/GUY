@@ -1,0 +1,13 @@
+.build/
+build/
+*.app
+.DS_Store
+*.db
+*.db-*
+previews/
+*.log
+.env*
+*.p12
+*.pem
+*.key
+*.mobileprovision
