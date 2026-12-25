@@ -28,6 +28,13 @@ import SwiftUI
         g.out = true; g.mood = .pushing; g.card = .morning
         g.reply = Persona.morning(now: t.at(7), meetings: g.meetings, connected: true, open: try! s.openTasks(), avoiding: try! s.avoiding(), callOut: try! s.callOut(), lastWorkout: nil).joined(separator: " "); notch(g, dir + "/notch-example-morning.png")
         g.mood = .speaking; g.card = .hour(t, 13); g.pending = .hour(t, 13, "Example app"); g.reply = Persona.askHour(13, guess: "Example app"); notch(g, dir + "/notch-example-hour.png")
+        g.pending = .none
+        g.seen = Seen(from: "Example app", what: "Example words you selected"); g.card = .seen; g.reply = "This is an example of an explanation. It says what the thing is, then why it matters to you."; notch(g, dir + "/notch-example-seen.png")
+        g.draft = .tasks([]); let open = try! s.openTasks()
+        g.draft = .plan(open.prefix(3).enumerated().map { Block(start: t.at(15 + $0.offset), minutes: 45, task: $0.element.id, title: $0.element.title) }); g.pending = .draft; g.card = .draft; g.reply = "Example plan. Want it?"; notch(g, dir + "/notch-example-plan.png")
+        if let j = try? s.addJob("Example research question") { s.finishJob(j, "Example answer. A real one starts with the answer, then the facts and where each came from.", problem: nil); g.pending = .none; g.draft = nil; g.card = .job(j); g.reply = "That thing you handed me is done."; notch(g, dir + "/notch-example-job.png") }
+        render(VStack(spacing: 14) { HandsSign(state: .ready, phrase: "Hey GUY"); HandsSign(state: .working, phrase: ""); HandsSign(state: .waiting, phrase: "") }.padding(20).background(Color.gray), dir + "/hands.png")
+        g.card = .none
         g.mode = .now; test(g, dir)
         let a = card(g, .now, dir), b2 = card(g, .income, dir)
         render(VStack(spacing: 26) {   // one tall picture to judge a look from a phone

@@ -93,12 +93,12 @@ extension Store {
     /// Puts the last change back the way it was. Returns what it was, or nil when there's nothing to take back.
     public func undoLast(since: Date = Date().addingTimeInterval(-86400)) throws -> String? {
         guard let g = try db.rows("SELECT grp FROM undo WHERE at>=? ORDER BY id DESC LIMIT 1", [since]).first?.i("grp") else { return nil }
-        let l = try db.rows("SELECT id,data FROM undo WHERE grp=? ORDER BY id DESC", [g]); var words = ""
+        let l = try db.rows("SELECT id,data FROM undo WHERE grp=? ORDER BY id DESC", [g]); var words = "", heads = Set<String>()
         try db.transaction {
             try db.run("PRAGMA defer_foreign_keys=ON")
             for r in l {
                 for o in try JSONDecoder().decode(Undo.self, from: Data(r.s("data").utf8)).all.reversed() {
-                    words = o.words
+                    words = o.words; if o.table == "tasks", o.was.isEmpty { heads.insert("\(o.args)") }
                     if o.was.isEmpty {
                         if o.table == "tasks" { for t in ["pushes", "reasons", "steps"] { try db.run("DELETE FROM \(t) WHERE task=?", [o.args[0]]) } }
                         if o.table == "goals" { try db.run("DELETE FROM marks WHERE goal=?", [o.args[0]]) }
@@ -112,7 +112,7 @@ extension Store {
                 try db.run("DELETE FROM undo WHERE id=?", [r.i("id")])
             }
         }
-        changed(); return words
+        changed(); return heads.count > 1 ? "those \(heads.count) new tasks" : words
     }
 
     // MARK: Small steps

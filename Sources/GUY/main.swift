@@ -146,6 +146,7 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
         NSApp.mainMenu = m
         let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); s.button?.image = NSImage(systemSymbolName: "circle.hexagongrid.circle", accessibilityDescription: "GUY"); let sm = NSMenu(); sm.delegate = self; s.menu = sm; menu = s
     }
+    func icon(_ on: Bool) { menu?.button?.image = NSImage(systemSymbolName: on ? "waveform.circle.fill" : "circle.hexagongrid.circle", accessibilityDescription: on ? "GUY, hands-free on" : "GUY") }
     @objc func settings() { if guy.out { guy.dismiss() }; Win.show("settings", "GUY settings", SettingsView(guy: guy, host: host)) }
     @objc func memory() { if guy.out, guy.mood == .idle { guy.dismiss() }; Win.show("memory", "What GUY remembers", Form { MemoryList(guy: guy) }.formStyle(.grouped).frame(width: 560, height: 480)) }
     /// Looks once at what you've selected or what's under the pointer, and says what it is.

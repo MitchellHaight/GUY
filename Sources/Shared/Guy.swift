@@ -46,11 +46,14 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     @Published var keyTaken = false
     @Published var report: IncomeReport?   // the last month worked out, with its working
     @Published var voiceboxVoices: [String]?
-    @Published var draft: Draft?          // something he's put together, waiting for a yes
+    @Published var draft: Draft? { didSet { drafted = draft == nil ? nil : Date() } }          // something he's put together, waiting for a yes
     @Published var pop: Int?              // he came out on his own: was it worth it?
     @Published var seen: Seen?            // what he was last asked to explain
     @Published var following = false      // explaining whatever the pointer rests on
     var hands: (Bool) -> Void = { _ in }, explain: () -> Void = {}, follow: (Bool) -> Void = { _ in }, showMemory: () -> Void = {}, command: (String) -> Bool = { _ in false }
+    private var drafted: Date?
+    /// Hands-free has asked something and is waiting for the answer.
+    var attend: () -> Bool = { false }
     var useMac: ((String) -> Bool)?
     var watchPage: ((String, String) -> Bool)?, handOff: ((String) -> Bool)?
     /// How far each floating piece has been moved from where it starts.
@@ -117,7 +120,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     /// Everything that runs while the app is open. All of it stops when the app quits.
     func begin() {
         let k = hotkey; keyTaken = !key.register(k.0, k.1)
-        try? store.rollOver(); store.forgetTalk(before: Date().addingTimeInterval(-86400)); refreshCalendar(); findBrains(); workOutIncome(today.month)
+        try? store.rollOver(); tidyTalk(); refreshCalendar(); findBrains(); workOutIncome(today.month)
         Task { await wakeVoicebox() }
         beat = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulse(20) } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refreshCalendar(); if self?.wakeOn == true, self?.out == false, self?.locked == false { self?.ears.start(.wake) } } }
@@ -147,7 +150,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     #else
     /// The phone keeps its own copy and its own clock. The Mac does the thinking and the calendar.
     func begin() {
-        looking = false; now = Date(); try? store.rollOver(); store.forgetTalk(before: now.addingTimeInterval(-86400)); workOutIncome(today.month); morningIfNew()
+        looking = false; now = Date(); try? store.rollOver(); tidyTalk(); workOutIncome(today.month); morningIfNew()
         beat?.invalidate(); beat = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulse(20) } }
     }
     func end() { beat?.invalidate(); if out { dismiss() } }
@@ -176,6 +179,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     func summon(byVoice: Bool = false) {
         leave?.cancel(); problem = nil; heard = ""; reply = ""; now = Date()
         if !out { card = .none; pending = .none }
+        if let d = drafted, draft != nil, Date().timeIntervalSince(d) < 1800, pending == .none { pending = .draft; card = .draft }   // still waiting for a yes from a moment ago
         uninvited = false; out = true; openPanel(); silent = false
         #if os(macOS)
         NSSound(named: "Tink")?.play()
@@ -196,11 +200,11 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         ears.rest(wake: wakeOn)
         DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in if self?.out == false { self?.brain.cool() } }
     }
-    func quiet() { if case .none = card, reply.isEmpty { dismiss() } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(6) } }
+    func quiet() { if attend() { listen(); return }; if case .none = card, reply.isEmpty { dismiss() } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(6) } }
     func leaveSoon(_ s: Double) {
         leave?.cancel()
         let w = DispatchWorkItem { [weak self] in guard let self, self.out, !self.typing, self.mood == .idle || self.mood == .listening && self.heard.isEmpty else { return }
-            self.pointerInside() ? self.leaveSoon(3) : self.dismiss() }
+            self.pointerInside() || self.attend() ? self.leaveSoon(3) : self.dismiss() }
         leave = w; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
     }
 
@@ -212,17 +216,19 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     }
     func finishedTalking() {
         guard out, mood != .thinking else { return }
+        if attend(), !typing { uninvited = false; talks || !silent ? listen() : (mood = .idle); return }
         // Stay open for a comeback, without needing the wake phrase again.
         if typing { mood = .idle; return }
         // He came out on his own. Without hands-free the microphone waits for the hotkey, even if he asked something.
         // With it, talk in the room still isn't for him unless he asked.
         if uninvited, pending == .none || !wakeOn { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(8); return }
-        if talks || !silent && pending != .none { listen(); overhearing = true; leaveSoon(wakeOn ? 20 : 10) } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(12) }
+        if talks || !silent && pending != .none { listen(); overhearing = true; leaveSoon(wakeOn || pending == .draft ? 20 : 10) } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(pending == .draft ? 30 : 12) }
     }
     func take(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }
         turn += 1; now = Date(); ears.stop(); uninvited = false; pop = nil; store.nextGroup(); heard = t; reply = ""; problem = nil; leave?.cancel(); voice.stop(); store.said("me", t)
         let open = (try? store.openTasks()) ?? [], i = Quick.parse(t, open: open, now: now)
+        if attend(), command(t) { return }
         if settle(t, i) { return }
         if i == nil, command(t) { return }   // hands-free: something to do on the Mac itself
         guard let i else { think(t); return }
@@ -299,7 +305,16 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         } catch { say("That didn't save. \(error.localizedDescription)"); return true }
     }
 
+    /// How long he keeps what was said, in days. One, unless the owner picks longer.
+    var talkDays: Int { get { max(1, UserDefaults.standard.integer(forKey: "talkDays")) } set { objectWillChange.send(); UserDefaults.standard.set(newValue, forKey: "talkDays"); tidyTalk() } }
+    func tidyTalk() { if talkDays < 9999 { store.forgetTalk(before: Date().addingTimeInterval(-86400 * Double(talkDays))) } }
+
     // MARK: Thinking
+    /// What the two of you said before about the same thing, so nothing has to be explained twice.
+    private func earlier(_ t: String) -> String {
+        let l = (try? store.recall(t, before: now.addingTimeInterval(-5400))) ?? []; guard !l.isEmpty else { return "" }
+        return "From earlier talks that may be about this (use it only if it fits, and say when it was if it matters):\n" + l.map { "- \(Day($0.at)) \($0.who == "guy" ? "GUY" : Persona.name): \($0.text.prefix(300))\n" }.joined()
+    }
     func think(_ t: String, note: String? = nil, picture: Data? = nil, quietly: Bool = false, again: Bool = false) {
         guard let b = brainNow else {
             #if os(macOS)
@@ -310,7 +325,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         }
         mood = .thinking; let me = turn
         let from = today.adding(-14).start()
-        let ctx = Persona.context(now: now, meetings: meetings, calendar: connected, open: (try? store.openTasks()) ?? [], hours: (try? store.hours(today)) ?? [], workouts: (try? store.workouts(from: from, to: now)) ?? [], report: report?.month == today.month ? report : nil, confirmed: (try? store.confirmed(today.month)) ?? [], facts: (try? store.facts()) ?? [], talk: ((try? store.recentTalk(13, since: now.addingTimeInterval(-5400))) ?? []).dropLast(), metric: metric, extra: extra, said: t) + (overhearing ? "\n(You heard this in the room just after your last reply. If it plainly wasn't meant for you, such as people talking to each other, half a phone call or the TV, write only <<{\"do\":\"ignore\"}>> and no words. If it could be for you, answer it.)" : "") + (note.map { "\n(\($0))" } ?? "")
+        let ctx = Persona.context(now: now, meetings: meetings, calendar: connected, open: (try? store.openTasks()) ?? [], hours: (try? store.hours(today)) ?? [], workouts: (try? store.workouts(from: from, to: now)) ?? [], report: report?.month == today.month ? report : nil, confirmed: (try? store.confirmed(today.month)) ?? [], facts: (try? store.facts()) ?? [], talk: ((try? store.recentTalk(13, since: now.addingTimeInterval(-5400))) ?? []).dropLast(), metric: metric, extra: extra + earlier(t), said: t) + (overhearing ? "\n(You heard this in the room just after your last reply. If it plainly wasn't meant for you, such as people talking to each other, half a phone call or the TV, write only <<{\"do\":\"ignore\"}>> and no words. If it could be for you, answer it.)" : "") + (note.map { "\n(\($0))" } ?? "")
         var s = ReplyStream(), began = false, all = "", failed = 0
         // Changes happen the moment they arrive, before he says they're done, so cutting him off can't lose one.
         var notForHim = false, did = 0
@@ -457,7 +472,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     private func pulse(_ s: Double) {
         let was = Day(now); now = Date()
         if watchApps, idle < 120, let a = NSWorkspace.shared.frontmostApplication?.localizedName, a != "loginwindow" { try? store.addUse(a, from: now.addingTimeInterval(-s), to: now) }
-        if Day(now) != was { try? store.rollOver(); store.forgetTalk(before: now.addingTimeInterval(-86400)); viewDay = today; workOutIncome(today.month) }
+        if Day(now) != was { try? store.rollOver(); tidyTalk(); viewDay = today; workOutIncome(today.month) }
         if now.timeIntervalSince(calendarAt ?? .distantPast) > 300, source != .none { refreshCalendar() }
         morningIfNew()
         guard !out, !locked else { return }

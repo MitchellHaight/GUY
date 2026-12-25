@@ -17,7 +17,7 @@ final class Ears {
     var muted = false
 
     /// Hands-free: while he talks or works, the microphone stays open for one word only.
-    var guardStop = false, onStop: () -> Void = {}
+    var guardStop = false, onStop: () -> Void = {}, busy: () -> Bool = { false }
     /// Short commands that need no waiting for a pause.
     var sure: (String) -> Bool = { _ in false }
 
@@ -151,6 +151,7 @@ final class Ears {
             return
         }
         if mode == .wake {
+            if guardStop, busy(), all.suffix(40).range(of: #"\bstop\b"#, options: [.regularExpression, .caseInsensitive]) != nil { fixed = ""; soft = ""; onStop(); return }
             let recent = String(all.suffix(160))
             if let r = Wake.match(recent, phrase: phrase, settled: final || soft.hasSuffix(".")) { woke(all, r) } else { wakeCheck = Wake.match(recent, phrase: phrase) == nil ? nil : Date() }
         } else if mode == .command, !sent { onPartial(command) }

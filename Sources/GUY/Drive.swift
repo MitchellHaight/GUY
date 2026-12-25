@@ -79,6 +79,7 @@ import GuyCore
     func at(_ p: CGPoint, times: Int, right: Bool) { did.append("point") }
     func type(_ x: String) async { did.append("type \(x)"); if let f = s.focus, draft[f.name] != nil { draft[f.name]! += x; let k = s.focus; compose(); s.focus = k } }
     func keys(_ k: [String]) { did.append("keys \(k.joined(separator: "+"))"); if k == ["tab"], let f = s.focus, let i = s.things.firstIndex(where: { $0.name == f.name }), i + 1 < s.things.count { s.focus = s.things[i + 1] } }
+    func media(_ m: Move.Media) { did.append("media \(m)") }
     func scroll(_ n: Int) { did.append("scroll \(n)") }
     func picture() async -> (Data, CGRect)? { nil }
 }

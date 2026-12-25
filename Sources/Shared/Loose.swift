@@ -176,7 +176,7 @@ struct CoreWidget: View {
                 if let t = f.hot ?? f.due.first { hud("task") { TaskRow(guy: guy, t: t, full: false).fixedSize().padding(.horizontal, 16).padding(.vertical, 9) } }
                 Notes(guy: guy)
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            hud("ahead") { ahead.frame(width: f.cur ?? f.next == nil ? 210 : 440).padding(.horizontal, 18).padding(.vertical, 13) }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            hud("ahead") { ahead.frame(width: f.cur ?? f.next == nil ? 210 : 440).padding(.horizontal, 18).padding(.vertical, 13) }.padding(.leading, now ? 0 : 300).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 22)
     }
     #else

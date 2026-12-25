@@ -295,6 +295,14 @@ public final class Store {
     // MARK: Talk and facts
     /// Conversations are only kept long enough to follow the thread.
     public func forgetTalk(before d: Date) { try? db.run("DELETE FROM talk WHERE at < ?", [d.timeIntervalSince1970]) }
+    /// Earlier lines, from either of you, about the same thing. Words that turn up everywhere don't count.
+    public func recall(_ q: String, before: Date, _ n: Int = 8) throws -> [(at: Date, who: String, text: String)] {
+        let dull = Set("about after again also been before could does doing from have into just like make more need over please said should some something than that their them then there they thing this told want were what when where which with would your yours yesterday today tomorrow remember talk talked".split(separator: " ").map(String.init))
+        let w = Array(Set(q.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 3 && !dull.contains($0) })).prefix(8); guard !w.isEmpty else { return [] }
+        let l = try db.rows("SELECT at,who,text FROM talk WHERE at<? AND (" + w.map { _ in "text LIKE ?" }.joined(separator: " OR ") + ") ORDER BY id DESC LIMIT 200", [before] + w.map { "%\($0)%" })
+        let s = l.enumerated().map { (i, r) in (r, w.filter { r.s("text").lowercased().contains($0) }.count, i) }.sorted { ($0.1, -$0.2) > ($1.1, -$1.2) }.prefix(n)
+        return s.map { (Date(timeIntervalSince1970: $0.0.d("at")), $0.0.s("who"), $0.0.s("text")) }.sorted { $0.at < $1.at }
+    }
     public func said(_ who: String, _ text: String, now: Date = Date()) { _ = try? db.run("INSERT INTO talk(at,who,text) VALUES(?,?,?)", [now, who, text]) }
     public func recentTalk(_ n: Int, since: Date) throws -> [(who: String, text: String)] {
         try db.rows("SELECT who,text FROM talk WHERE at>=? ORDER BY id DESC LIMIT ?", [since, n]).reversed().map { ($0.s("who"), $0.s("text")) }

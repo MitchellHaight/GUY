@@ -99,7 +99,8 @@ struct SettingsView: View {
                 if let s = guy.voice.firstSound { Text("Started speaking after \(String(format: "%.1f", s)) seconds.").font(.caption).foregroundStyle(.secondary) }
             }
             Section("What he remembers") {
-                LabeledContent("What we've said since yesterday") { Button("Forget it") { guy.store.forgetTalk(before: Date()) } }
+                Picker("Remember what we've said for", selection: Binding(get: { guy.talkDays }, set: { guy.talkDays = $0 })) { Text("A day").tag(1); Text("3 months").tag(90); Text("Always").tag(9999) }
+                LabeledContent("Everything we've said") { Button("Forget it") { guy.store.forgetTalk(before: Date()) } }
                 Text("Conversations are dropped after a day.").font(.caption).foregroundStyle(.secondary)
                 MemoryList(guy: guy)
             }

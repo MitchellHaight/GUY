@@ -13,7 +13,7 @@ struct PhoneView: View {
             .background { ZStack { Color.black; RadialGradient(colors: [Look.cyan.opacity(0.10), .clear], center: UnitPoint(x: 0.5, y: 0.2), startRadius: 10, endRadius: 330); LinearGradient(colors: [.clear, Look.veil.opacity(0.9)], startPoint: .center, endPoint: .bottom) }.ignoresSafeArea() }
             .animation(.easeInOut(duration: 0.3), value: words.isEmpty).animation(.easeInOut(duration: 0.25), value: typing)
             .id(guy.theme)
-            .onChange(of: guy.card) { _, c in withAnimation(.easeInOut(duration: 0.28)) { switch c { case .none: break; case .morning: guy.mode = .now; case .tasks: guy.mode = .tasks; case .agenda(let d): guy.viewDay = d; guy.mode = .day; case .income: guy.mode = .income; case .fitness: guy.mode = .fitness; case .hour(let d, _): guy.viewDay = d; guy.mode = .day } } }
+            .onChange(of: guy.card) { _, c in withAnimation(.easeInOut(duration: 0.28)) { switch c { case .none: break; case .morning: guy.mode = .now; case .tasks: guy.mode = .tasks; case .agenda(let d): guy.viewDay = d; guy.mode = .day; case .income: guy.mode = .income; case .fitness: guy.mode = .fitness; case .hour(let d, _): guy.viewDay = d; guy.mode = .day; case .life: guy.mode = .life; case .draft, .seen, .job: break } } }
             .sheet(isPresented: $settings) { PhoneSettings(guy: guy, link: link) }
             .onAppear { guy.openSettings = { settings = true } }
     }
@@ -25,6 +25,7 @@ struct PhoneView: View {
                 ScrollView {
                     VStack(spacing: 7) {
                         if guy.problem != nil || !words.isEmpty || guy.out { said2.id("said").transition(.opacity) }
+                        if guy.card == .draft, guy.draft != nil { DraftCard(guy: guy).padding(.horizontal, 20).padding(.vertical, 15).frame(width: Span.w - 4, alignment: .leading).piece("draft", .card, r: 24) }
                         LooseWidget(guy: guy)
                     }.padding(.top, 4).padding(.bottom, 24).frame(maxWidth: .infinity)
                 }.scrollIndicators(.never).scrollDismissesKeyboard(.interactively).onChange(of: words) { withAnimation(.easeInOut(duration: 0.25)) { p.scrollTo("said", anchor: .top) } }
@@ -54,7 +55,7 @@ struct PhoneView: View {
             }
             speech
             ScrollView {
-                pane.padding(.horizontal, 30).padding(.top, 20).padding(.bottom, 30).frame(maxWidth: 560, alignment: .topLeading).frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 22) { if guy.card == .draft, guy.draft != nil { DraftCard(guy: guy) }; pane }.padding(.horizontal, 30).padding(.top, 20).padding(.bottom, 30).frame(maxWidth: 560, alignment: .topLeading).frame(maxWidth: .infinity)
             }.scrollIndicators(.never).scrollDismissesKeyboard(.interactively)
                 .mask(VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14); Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18) })
                 .overlay { Marks().allowsHitTesting(false).ignoresSafeArea(.keyboard) }.padding(.horizontal, 4)

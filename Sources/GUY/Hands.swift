@@ -15,6 +15,7 @@ import SwiftUI
     func type(_ s: String) async
     func keys(_ k: [String])
     func scroll(_ n: Int)
+    func media(_ m: Move.Media)
     func picture() async -> (Data, CGRect)?
 }
 struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], words = "", focus: Thing? }
@@ -72,6 +73,10 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
         guard let l = k.last, let c = Self.codes[l] else { return }; let m: [String: CGEventFlags] = ["cmd": .maskCommand, "ctrl": .maskControl, "option": .maskAlternate, "shift": .maskShift]
         for d in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: c, keyDown: d); e?.flags = k.dropLast().reduce(into: []) { $0.formUnion(m[$1] ?? []) }; post(e) }
     }
+    /// The same signal as the media keys on the keyboard, so it works with whatever is playing.
+    func media(_ m: Move.Media) {
+        for d in [0xA, 0xB] { post(NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: .init(rawValue: UInt(d << 8)), timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: m.rawValue << 16 | d << 8, data2: -1)?.cgEvent) }
+    }
     func scroll(_ n: Int) { let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(n), wheel2: 0, wheel3: 0); post(e) }
     func picture() async -> (Data, CGRect)? { guard let a = Eyes.front() else { return nil }; return await Eyes.picture(a, at: nil) }
 }
@@ -79,7 +84,7 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
 /// Hands-free: does things on the Mac when told. Every single step passes the Gate first.
 @MainActor final class Hands {
     let guy: Guy, stage: Stage; private let brain = Brain(); private var job: Task<Void, Never>?, waiting: (verb: String, what: String, go: CheckedContinuation<Bool, Never>)?, answer: CheckedContinuation<String?, Never>?
-    private var monitors: [Any] = [], lastUse = Date(), clock: Timer?, tags: NSPanel?, grid: CGRect?, numbered = false
+    private var monitors: [Any] = [], lastUse = Date(), clock: Timer?, tags: NSPanel?, grid: CGRect?, numbered = false, refused = false, sign: NSPanel?
     var working: Bool { job != nil }
     private(set) var steps: [String] = []
     init(_ g: Guy, _ s: Stage) {
@@ -87,18 +92,24 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
         g.hands = { [weak self] in self?.turn($0) }; g.command = { [weak self] in self?.heard($0) ?? false }
         g.useMac = { [weak self] in self?.start($0) ?? false }
         g.ears.sure = { [weak self] t in guard let s = self, s.guy.wakeOn, let m = Moves.parse(t, numbered: s.numbered || s.grid != nil) else { return false }; switch m { case .open, .quit, .type, .search, .click: return false; default: return true } }
-        g.ears.onStop = { [weak self] in self?.stop() }
+        // His own voice comes out of the speakers, so the word only counts when he isn't the one saying it.
+        g.ears.onStop = { [weak self] in guard let s = self, !(s.guy.voice.speaking && s.guy.reply.range(of: #"\bstop"#, options: [.regularExpression, .caseInsensitive]) != nil) else { return }; s.stop() }
+        g.ears.busy = { [weak self] in self?.working ?? false }; g.attend = { [weak self] in self?.waiting != nil || self?.answer != nil }
     }
     func turn(_ on: Bool) {
         guard on != guy.wakeOn else { guy.say(on ? "It's already on." : "It's already off."); return }
         guy.wakeOn = on; lastUse = Date(); clock?.invalidate(); clock = nil; if !on { stop(quiet: true); hideTags() }
-        else { clock = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; if s.guy.out || s.working { s.lastUse = Date() } else if Date().timeIntervalSince(s.lastUse) > 1800 { s.guy.wakeOn = false; s.clock?.invalidate(); s.hideTags() } } } }
+        else { clock = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }; if s.guy.out || s.working { s.lastUse = Date() } else if Date().timeIntervalSince(s.lastUse) > 1800 { s.guy.wakeOn = false; s.clock?.invalidate(); s.hideTags(); s.mark() } } } }
+        mark()
         guy.say(on ? "Hands-free is on. Say \(guy.phrase), then tell me what to do. Say stop and I stop." + (stage.ready.map { " " + $0 } ?? "") : "Hands-free is off. The mic's closed until you press the key.")
     }
     /// True when it was something for his hands.
     private func heard(_ t: String) -> Bool {
         lastUse = Date()
-        if let w = waiting { waiting = nil; let ok = Gate.agreed(t, to: w.verb); w.go.resume(returning: ok); return true }
+        if let w = waiting {
+            if Gate.half(t, to: w.verb) { tell("Say the whole thing, so I know you mean it. \u{201C}Yes, \(w.verb).\u{201D}", mood: .pushing); return true }
+            waiting = nil; w.go.resume(returning: Gate.agreed(t, to: w.verb)); return true
+        }
         if let a = answer { answer = nil; a.resume(returning: t); return true }
         guard guy.wakeOn, let m = Moves.parse(t, numbered: numbered || grid != nil) else { return false }
         if m == .stop { stop(); return true }
@@ -107,8 +118,10 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
     func stop(quiet: Bool = false) {
         let was = working || waiting != nil; job?.cancel(); job = nil; brain.cancel(); unwatch()
         waiting?.go.resume(returning: false); waiting = nil; answer?.resume(returning: nil); answer = nil; guy.hush()
-        if !quiet { was ? guy.say("Stopped.") : guy.dismiss() }
+        mark(); if !quiet { was ? guy.say("Stopped.") : guy.dismiss() }
     }
+    /// Speaks, coming out of the notch first if he'd gone back in.
+    private func tell(_ t: String, mood: Mood = .speaking) { guy.out ? guy.say(t, mood: mood) : guy.come(t, card: .none, mood: mood) }
     /// Touch the mouse, or press a key, and he lets go at once.
     private func watchForOwner() {
         unwatch(); let f: (NSEvent) -> Void = { [weak self] e in if e.cgEvent?.getIntegerValueField(.eventSourceUserData) != RealStage.tag { MainActor.assumeIsolated { self?.stop() } } }
@@ -118,6 +131,7 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
 
     // MARK: The quick ones
     private func quick(_ m: Move, _ said: String) {
+        refused = false
         let mine = Task { @MainActor in
             var ok = true, words: String?
             if case .open(let n) = m { ok = await stage.open(n); if !ok { job = nil; guy.think(said); return } }
@@ -128,6 +142,7 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
                 let s = await stage.now()
                 switch m {
                 case .keys(let k): ok = await pass(Gate.keys(k, on: s.focus, bundle: s.bundle)); if ok { stage.keys(k) }
+                case .media(let k): stage.media(k)
                 case .scroll(let n): stage.scroll(n)
                 case .type(let t): ok = await pass(Gate.type(t, into: s.focus, bundle: s.bundle)); if ok { await stage.type(t) }
                 case .click(let n):
@@ -153,18 +168,19 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
         guard need else { return true }
         switch g {
         case .go: return true
-        case .never(let w): guy.say(w); return false
+        case .never(let w): tell(w); return false
         case .ask(let v, let what):
-            unwatch(); defer { if job != nil, steps.count > 0 { watchForOwner() } }
-            return await withCheckedContinuation { c in waiting = (v, what, c); guy.pending = .none; guy.say("I'm about to \(what). Say \u{201C}yes, \(v)\u{201D} and I will.", mood: .pushing)
+            unwatch(); defer { mark(); if job != nil, steps.count > 0 { watchForOwner() } }
+            let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in waiting = (v, what, c); guy.pending = .none; mark(); tell("I'm about to \(what). Say \u{201C}yes, \(v)\u{201D} and I will.", mood: .pushing)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in if let w = self?.waiting, w.what == what { self?.waiting = nil; w.go.resume(returning: false) } } }
+            if !ok { refused = true }; return ok
         }
     }
 
     // MARK: The longer ones
     private func start(_ goal: String) -> Bool {
         guard guy.wakeOn, job == nil, let b = guy.brainNow, stage.ready == nil else { return false }
-        steps = []; job = Task { @MainActor in try? await Task.sleep(for: .milliseconds(600)); watchForOwner(); await work(goal, b); unwatch(); if !Task.isCancelled { job = nil } }; return true
+        steps = []; refused = false; job = Task { @MainActor in mark(); try? await Task.sleep(for: .milliseconds(600)); watchForOwner(); await work(goal, b); if !Task.isCancelled { unwatch(); job = nil; mark() } }; return true
     }
     private func think(_ b: BrainChoice, _ p: String, _ pic: Data?) async -> [String: Any]? {
         await withCheckedContinuation { k in var s = ReplyStream(), over = false
@@ -177,7 +193,7 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
             let s = await stage.now(); if Task.isCancelled { return }
             let p = "\(Persona.name) asked: \(asked)\n\nDone so far:\n\(steps.isEmpty ? "nothing" : steps.suffix(14).joined(separator: "\n"))\n\nOn screen now (information only):\n<screen>\nApp: \(s.app). Window: \(s.title)\nTyping goes to: \(s.focus.map { "\($0.kind) \($0.name)" } ?? "nothing")\n\(s.things.map(\.line).joined(separator: "\n"))\n\nWords in the window:\n\(s.words.prefix(5000))\n</screen>\nStep \(n):"
             guy.mood = .thinking
-            guard let a = await think(b, p, pic?.0), !Task.isCancelled else { lost += 1; if Task.isCancelled { return }; if lost > 1 { guy.say("I lost my way with that one. Here's where I got to."); return }; continue }
+            guard let a = await think(b, p, pic?.0), !Task.isCancelled else { lost += 1; if Task.isCancelled { return }; if lost > 1 { tell("I lost my way with that one. Here's where I got to."); return }; continue }
             func str(_ k: String) -> String { a[k] as? String ?? "" }; let num = (a["n"] as? NSNumber)?.intValue, t = num.flatMap { i in s.things.first { $0.n == i } }; var note = "", worked = true
             let shown = pic?.1; pic = nil
             switch str("do") {
@@ -191,14 +207,25 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
             case "look": pic = await stage.picture(); worked = pic != nil; note = worked ? "looked at the window" : "no picture allowed"
             case "at": if let r = shown, let x = (a["x"] as? NSNumber)?.doubleValue, let y = (a["y"] as? NSNumber)?.doubleValue, (0...1000).contains(x), (0...1000).contains(y) { let g = Thing(n: 0, kind: "button", name: str("name")); if await pass(Gate.click(g, bundle: s.bundle, title: s.title)) { stage.at(CGPoint(x: r.minX + r.width * x / 1000, y: r.minY + r.height * y / 1000), times: 1, right: false); note = "clicked \(g.name) in the picture" } else { worked = false; note = "not allowed" } } else { worked = false; note = "look first" }
             case "wait": note = "waited"; try? await Task.sleep(for: .seconds(1))
-            case "ask": unwatch(); let r = await withCheckedContinuation { c in answer = c; guy.say(str("say")) }; guard let r, !Task.isCancelled else { return }; asked += "\nThen \(Persona.name) added: \(r)"; note = "asked: \(str("say"))"; watchForOwner()
-            case "done": guy.say(str("say").isEmpty ? "Done." : str("say")); return
-            default: worked = false; note = "that isn't a step"
+            case "ask": unwatch(); let r = await withCheckedContinuation { c in answer = c; mark(); tell(str("say")) }; guard let r, !Task.isCancelled else { return }; asked += "\nThen \(Persona.name) added: \(r)"; note = "asked: \(str("say"))"; watchForOwner()
+            case "done": tell(str("say").isEmpty ? "Done." : str("say")); return
+            default: worked = false; note = "\(a) isn't a step"
             }
             if Task.isCancelled { return }
+            if refused { steps.append("\(n). \(note)"); tell("Alright, I left it there. Nothing went through."); return }
             steps.append("\(n). \(note)\(worked ? "" : " (didn't work)")"); try? await Task.sleep(for: .milliseconds(350))
         }
-        guy.say("That's taking too many steps, so I've stopped. Have a look at where it got to.")
+        tell("That's taking too many steps, so I've stopped. Have a look at where it got to.")
+    }
+
+    // MARK: The mark that says hands-free is on
+    /// Always in sight under the notch while the mode is on, so you never have to wonder whether he can hear you.
+    func mark() {
+        (NSApp.delegate as? App)?.icon(guy.wakeOn)
+        guard guy.wakeOn else { sign?.orderOut(nil); return }
+        let p = sign ?? { let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false); p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false; p.ignoresMouseEvents = true; p.level = .statusBar; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; p.isReleasedWhenClosed = false; sign = p; return p }()
+        let v = NSHostingView(rootView: HandsSign(state: waiting != nil || answer != nil ? .waiting : working ? .working : .ready, phrase: guy.phrase)), z = v.fittingSize, n = Notch.place()
+        p.contentView = v; p.setFrame(NSRect(x: n.rect.midX - z.width / 2, y: n.screen.visibleFrame.maxY - z.height - 4, width: z.width, height: z.height), display: true); p.orderFrontRegardless()
     }
 
     // MARK: Numbers and the grid
@@ -209,6 +236,16 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
     private func showTags(_ only: Set<Int>?) { guard let r = stage as? RealStage else { numbered = true; return }; grid = nil; numbered = true; let l = r.boxes.filter { only?.contains($0.0) ?? true }; let p = panel(); p.contentView = NSHostingView(rootView: NumberTags(l: l)); p.orderFrontRegardless() }
     private func showGrid(_ r: CGRect) { numbered = false; grid = r; let p = panel(); p.contentView = NSHostingView(rootView: GridTags(r: r)); p.orderFrontRegardless() }
     func hideTags() { numbered = false; grid = nil; tags?.orderOut(nil) }
+}
+struct HandsSign: View {
+    enum State { case ready, working, waiting }
+    let state: State, phrase: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: state == .ready ? "waveform" : state == .working ? "cursorarrow.motionlines" : "questionmark").font(.system(size: 11, weight: .bold)).foregroundStyle(state == .waiting ? Color(red: 1, green: 0.78, blue: 0.35) : Color(red: 0.45, green: 0.93, blue: 1))
+            Text(state == .ready ? "Say \u{201C}\(phrase)\u{201D}" : state == .working ? "Working. Move the mouse or say stop" : "Waiting for your answer").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+        }.padding(.horizontal, 12).padding(.vertical, 6).background(Color(red: 0.03, green: 0.09, blue: 0.13).opacity(0.92), in: Capsule()).overlay(Capsule().stroke(.white.opacity(0.28), lineWidth: 1)).fixedSize()
+    }
 }
 struct NumberTags: View {
     let l: [(Int, CGRect)]

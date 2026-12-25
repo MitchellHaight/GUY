@@ -30,4 +30,33 @@ final class MovesTests: XCTestCase {
         XCTAssertNotEqual(Gate.web(URL(string: "https://evil.example/x")!, asked: "read my email"), .go); XCTAssertNotEqual(Gate.web(URL(string: "https://google.com/search?q=my+password+1234")!, asked: "read my email"), .go)
     }
     func testQuestionsShowHiddenCharacters() { XCTAssertEqual(Gate.clean("ls\nrm\u{202E}x"), "ls·rm·x") }
+
+    func testPlainYesIsOnlyHalf() {
+        for t in ["yes", "Yeah.", "ok", "sure", "send"] { XCTAssertTrue(Gate.half(t, to: "send"), t); XCTAssertFalse(Gate.agreed(t, to: "send"), t) }
+        for t in ["yes, send", "no", "don't send", "yes wait", "what's the weather like today"] { XCTAssertFalse(Gate.half(t, to: "send"), t) }
+    }
+
+    func testSpokenShortcuts() {
+        XCTAssertEqual(Moves.parse("press command s"), .keys(["cmd", "s"])); XCTAssertEqual(Moves.parse("Command shift T."), .keys(["cmd", "shift", "t"])); XCTAssertEqual(Moves.parse("press control enter"), .keys(["ctrl", "return"])); XCTAssertEqual(Moves.parse("close this window"), .keys(["cmd", "w"]))
+        XCTAssertEqual(Moves.parse("press save"), .click("save"))
+    }
+
+    func testMusic() { XCTAssertEqual(Moves.parse("Pause the music."), .media(.play)); XCTAssertEqual(Moves.parse("skip this song"), .media(.next)); XCTAssertEqual(Moves.parse("turn it down please"), .media(.quieter)); XCTAssertEqual(Moves.parse("play"), .media(.play)) }
+    func testRecall() throws {
+        let s = try Store(path: ":memory:"), old = Date().addingTimeInterval(-9 * 86400)
+        s.said("me", "The Subaru needs new brake pads", now: old); s.said("guy", "Noted, brakes on the Subaru.", now: old); s.said("me", "What a nice day", now: old); s.said("me", "brake pads now", now: Date())
+        let l = try s.recall("what did I say about the brake pads?", before: Date().addingTimeInterval(-5400))
+        XCTAssertEqual(l.map(\.text), ["The Subaru needs new brake pads", "Noted, brakes on the Subaru."]); XCTAssertTrue(try s.recall("what about that?", before: Date()).isEmpty)
+    }
+    func testUndoNamesHowMany() throws {
+        let s = try Store(path: ":memory:"); s.nextGroup(); for t in ["a one", "b two"] { _ = try s.addTask(t) }
+        XCTAssertEqual(try s.undoLast(), "those 2 new tasks"); XCTAssertTrue(try s.openTasks().isEmpty)
+    }
+
+    func testLinesInAnEmailAreFineInAChatTheyAsk() {
+        let b = Thing(n: 1, kind: "text box", name: "Message")
+        XCTAssertEqual(Gate.type("a\nb", into: b, bundle: "com.apple.mail"), .go)
+        for x in ["com.tinyspeck.slackmacgap", "com.apple.MobileSMS", "com.google.Chrome"] { XCTAssertNotEqual(Gate.type("a\nb", into: b, bundle: x), .go, x) }
+        XCTAssertNotEqual(Gate.type("a\nb", into: nil, bundle: "com.apple.mail"), .go)
+    }
 }
