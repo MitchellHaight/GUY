@@ -4,15 +4,16 @@ extension Color {
     init(_ h: UInt32, _ a: Double = 1) { self.init(.sRGB, red: Double(h >> 16 & 255) / 255, green: Double(h >> 8 & 255) / 255, blue: Double(h & 255) / 255, opacity: a) }
 }
 
-/// Eight pairs of glasses. All of them are light over the real world: no characters, nothing that bounces.
-/// The first four are loose: separate pieces with the world clear between them. The other four are one view with a frame.
+/// Nine pairs of glasses. All of them are light over the real world: no characters, nothing that bounces.
+/// The first five are drawn as compact pieces on dark glass. The other four are one view with a frame.
 enum Theme: String, CaseIterable, Identifiable {
-    case street, signal, halo, depth, arc, flight, gold, mind
-    var loose: Bool { switch self { case .street, .signal, .halo, .depth: true; default: false } }
+    case core, street, signal, halo, depth, arc, flight, gold, mind
+    var loose: Bool { switch self { case .core, .street, .signal, .halo, .depth: true; default: false } }
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
     var blurb: String {
         switch self {
+        case .core: "The dial from the workshop, on clean glass. Every segment is a real reading of your day."
         case .street: "Thin white and lime. Your day is a map, with a route to what's next."
         case .signal: "Small smoked pills, one fact each. One yellow dot marks what matters now."
         case .halo: "A ring of light with the time inside and your day marked around it."
@@ -26,24 +27,24 @@ enum Theme: String, CaseIterable, Identifiable {
 }
 
 enum Look {
-    static var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .street
-    private static func c(_ arc: UInt32, _ flight: UInt32, _ gold: UInt32, _ mind: UInt32, _ street: UInt32, _ signal: UInt32, _ halo: UInt32, _ depth: UInt32) -> Color {
-        switch theme { case .arc: Color(arc); case .flight: Color(flight); case .gold: Color(gold); case .mind: Color(mind); case .street: Color(street); case .signal: Color(signal); case .halo: Color(halo); case .depth: Color(depth) }
+    static var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .core
+    private static func c(_ arc: UInt32, _ flight: UInt32, _ gold: UInt32, _ mind: UInt32, _ street: UInt32, _ signal: UInt32, _ halo: UInt32, _ depth: UInt32, _ core: UInt32) -> Color {
+        switch theme { case .arc: Color(arc); case .flight: Color(flight); case .gold: Color(gold); case .mind: Color(mind); case .street: Color(street); case .signal: Color(signal); case .halo: Color(halo); case .depth: Color(depth); case .core: Color(core) }
     }
-    static var ink: Color { c(0xEAFBFF, 0xD2FFD9, 0xFFF4E0, 0xF4F6FF, 0xFFFFFF, 0xFFFFFF, 0xF1F6FF, 0xFFFFFF) }
+    static var ink: Color { c(0xEAFBFF, 0xD2FFD9, 0xFFF4E0, 0xF4F6FF, 0xFFFFFF, 0xFFFFFF, 0xF1F6FF, 0xFFFFFF, 0xEEFFFB) }
     static var soft: Color { ink.opacity(0.84) }
     static var faint: Color { ink.opacity(0.70) }
     static var line: Color { ink.opacity(0.24) }
     /// The thing to press, and good news.
-    static var cyan: Color { c(0x74E1FF, 0x80FF97, 0xFFC765, 0xB3C6FF, 0xB2FF2E, 0xFFDC30, 0x86B6FF, 0xFFFFFE) }
+    static var cyan: Color { c(0x74E1FF, 0x80FF97, 0xFFC765, 0xB3C6FF, 0xB2FF2E, 0xFFDC30, 0x86B6FF, 0xFFFFFE, 0x72F0DC) }
     /// Effort, now, careful.
-    static var amber: Color { c(0xFFC884, 0xFFD970, 0xFFE3AE, 0xFFD3A1, 0x4DE6FF, 0xFFDC30, 0xFFDDB0, 0xFFF1DC) }
+    static var amber: Color { c(0xFFC884, 0xFFD970, 0xFFE3AE, 0xFFD3A1, 0x4DE6FF, 0xFFDC30, 0xFFDDB0, 0xFFF1DC, 0xFFE2B8) }
     /// When he's pushing.
-    static var ember: Color { c(0xFF8A78, 0xFF9A7E, 0xFF8168, 0xFF93A0, 0xFF7A66, 0xFF7B5E, 0xFF8795, 0xFF8672) }
+    static var ember: Color { c(0xFF8A78, 0xFF9A7E, 0xFF8168, 0xFF93A0, 0xFF7A66, 0xFF7B5E, 0xFF8795, 0xFF8672, 0xFF5660) }
     /// What the glasses dim behind the words, so they read over anything.
-    static var veil: Color { c(0x03101A, 0x020E08, 0x120A03, 0x070914, 0x0A1013, 0x131416, 0x040A1C, 0x0B0C0F) }
+    static var veil: Color { c(0x03101A, 0x020E08, 0x120A03, 0x070914, 0x0A1013, 0x131416, 0x040A1C, 0x0B0C0F, 0x050C10) }
     static let dim = 0.70
-    static var glow: Bool { !theme.loose || theme == .halo }
+    static var glow: Bool { !theme.loose || theme == .halo || theme == .core }
     static var radius: CGFloat { switch theme { case .arc: 56; case .flight: 10; case .gold: 22; case .mind: 46; default: 24 } }
     static func bar(_ on: Bool) -> Color { let c = theme == .signal ? ink : cyan; return on ? c : c.opacity(0.42) }
     /// Borrow another theme for a moment, to draw a preview of it.
@@ -56,6 +57,7 @@ enum Look {
         case .arc: return .custom(show ? (s >= 24 ? "HelveticaNeue-Thin" : "HelveticaNeue-Light") : w >= 600 ? "HelveticaNeue-Medium" : "HelveticaNeue", fixedSize: show ? s : s * 0.96)
         case .flight: return .custom("DINAlternate-Bold", fixedSize: show ? s * 0.98 : s)
         case .gold: return show ? .custom("AvenirNext-Regular", fixedSize: s * 0.96) : .custom(w >= 600 ? "AvenirNext-DemiBold" : "AvenirNext-Medium", fixedSize: s * 0.98)
+        case .core: return .system(size: s * 0.96, weight: show ? (s >= 30 ? .thin : .light) : w >= 600 ? .semibold : .regular).width(show ? .standard : .condensed)
         case .street: return .custom(show ? "Avenir-Light" : w >= 600 ? "Avenir-Heavy" : "Avenir-Medium", fixedSize: s)
         case .signal: return .system(size: show ? s * 0.92 : s * 0.95, weight: show || w >= 600 ? .semibold : .medium)
         case .halo: return .system(size: s * 0.95, weight: show ? (s >= 34 ? .thin : .light) : w >= 600 ? .semibold : .regular, design: .rounded)
@@ -100,7 +102,7 @@ enum Frame {
             if docked { bit(f, [(l + m, t), (l + m, B - m - s), (l + m + s, B - m), (R - m - c, B - m), (R - m, B - m - c), (R - m, t)]) }
             else { bit(f, [(l + m + s, t + m), (R - m - s, t + m), (R - m, t + m + s), (R - m, B - m - c), (R - m - c, B - m), (l + m + s, B - m), (l + m, B - m - s), (l + m, t + m + s), (l + m + s, t + m)]); bit(b, [(l + m, t + m + s + 26), (l + m, t + m + s), (l + m + s, t + m), (l + m + s + 26, t + m)]) }
             bit(b, [(R - m, B - m - c - 46), (R - m, B - m - c), (R - m - c, B - m), (R - m - c - 90, B - m)]); bit(f, [(R - m - 5, B - m - c - 30), (R - m - 5, B - m - c - 2), (R - m - c - 2, B - m - 5), (R - m - c - 60, B - m - 5)])
-        case .street, .signal, .halo, .depth: break   // their pieces carry their own edges
+        case .core, .street, .signal, .halo, .depth: break   // their pieces carry their own edges
         case .mind:   // two rows of scan points under it, thinning out to the sides
             for (row, y) in [(0, B - 15), (1, B - 10)] as [(Int, CGFloat)] { for i in -40...40 { let x = mid + CGFloat(i) * 6.2 + CGFloat(row) * 3.1, d = abs(x - mid) / (r.width * 0.42); if d < 1, row == 0 || d < 0.6 { (d < 0.3 ? b : f).addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5)) } } }
         }
@@ -139,6 +141,7 @@ struct Hair: View {
         case .arc: LinearGradient(colors: [color.opacity(0.9), color.opacity(0.35), color.opacity(0)], startPoint: .leading, endPoint: .trailing).frame(height: 1)
         case .flight: HStack(spacing: 5) { Rectangle().fill(color.opacity(0.8)).frame(width: 14, height: 1.2); Rectangle().fill(color.opacity(0.28)).frame(height: 1.2); Rectangle().fill(color.opacity(0.8)).frame(width: 14, height: 1.2) }
         case .gold: Canvas { c, s in var p = Path(); p.move(to: .init(x: 0, y: 5.5)); p.addLine(to: .init(x: 44, y: 5.5)); p.addLine(to: .init(x: 49, y: 0.5)); p.addLine(to: .init(x: s.width, y: 0.5)); c.stroke(p, with: .linearGradient(Gradient(colors: [color, color.opacity(0.25)]), startPoint: .zero, endPoint: .init(x: s.width, y: 0)), lineWidth: 1) }.frame(height: 6)
+        case .core: HStack(spacing: 0) { Rectangle().fill(color.opacity(0.95)).frame(width: 26, height: 2); Rectangle().fill(color.opacity(0.32)).frame(height: 1) }.frame(height: 2)
         case .street, .halo, .depth: Rectangle().fill(color.opacity(0.30)).frame(height: 1)
         case .signal: Color.clear.frame(height: 1)
         case .mind: Canvas { c, s in var x: CGFloat = 0.75; while x < s.width { c.fill(Path(ellipseIn: CGRect(x: x - 0.7, y: 0.3, width: 1.4, height: 1.4)), with: .color(color.opacity(0.85 - 0.65 * x / s.width))); x += 6 } }.frame(height: 2)
@@ -160,6 +163,7 @@ struct GlassButton: ButtonStyle {
             case .arc: c.label.type(14, 600, tint).padding(.horizontal, 17).frame(minHeight: 32).background(Capsule().fill(tint.opacity(down ? 0.34 : main ? 0.18 : 0.06))).overlay(Capsule().inset(by: 0.5).stroke(tint.opacity(main ? 1 : 0.55), lineWidth: 1)).shadow(color: main ? tint.opacity(0.35) : .clear, radius: 7)
             case .flight: c.label.type(14, 600, tint).padding(.horizontal, 14).frame(minHeight: 30).background(tint.opacity(down ? 0.34 : main ? 0.16 : 0)).overlay(Brackets().stroke(tint, lineWidth: 1.5))
             case .gold: c.label.type(14, 600, main ? dark : tint).padding(.horizontal, 17).frame(minHeight: 32).background(Cut().fill(main ? tint.opacity(down ? 0.75 : 1) : tint.opacity(down ? 0.24 : 0.07))).overlay(Cut().stroke(tint.opacity(main ? 1 : 0.6), lineWidth: 1))
+            case .core: c.label.type(14.5, 600, main ? dark : tint).padding(.horizontal, 15).frame(minHeight: 32).background(Cut(c: 7).fill(tint.opacity(main ? (down ? 0.75 : 1) : (down ? 0.24 : 0.07)))).overlay(Cut(c: 7).stroke(tint.opacity(main ? 0 : 0.6), lineWidth: 1))
             case .street: c.label.type(14.5, 600, main ? dark : tint).padding(.horizontal, 16).frame(minHeight: 33).background(RoundedRectangle(cornerRadius: 9).fill(tint.opacity(main ? (down ? 0.75 : 1) : (down ? 0.22 : 0)))).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(tint.opacity(main ? 0 : 0.8), lineWidth: 1))
             case .signal: c.label.type(14, 600, main ? dark : tint).padding(.horizontal, 17).frame(minHeight: 34).background(Capsule().fill(main ? Look.ink.opacity(down ? 0.75 : 1) : tint.opacity(down ? 0.30 : 0.16)))
             case .halo: c.label.type(14, 600, tint).padding(.horizontal, 18).frame(minHeight: 33).background(Capsule().fill(tint.opacity(down ? 0.34 : main ? 0.20 : 0.05))).overlay(Capsule().inset(by: 0.5).stroke(LinearGradient(colors: [tint, tint.opacity(0.35)], startPoint: .top, endPoint: .bottom), lineWidth: 1)).shadow(color: main ? tint.opacity(0.5) : .clear, radius: 8)
@@ -183,6 +187,7 @@ struct Tick: View {
             case .arc: Circle().trim(from: hot ? 0 : 0.06, to: hot ? 1 : 0.94).stroke(edge, lineWidth: w).rotationEffect(.degrees(-90)).padding(1); if done || hot { Circle().fill(done ? Look.cyan : edge).padding(done ? 4.5 : 6) }
             case .flight: Brackets(k: 4).stroke(edge, lineWidth: w + 0.2).padding(1); if done { Rectangle().fill(Look.cyan).padding(5) }
             case .gold: Cut(c: 4.5).stroke(edge, lineWidth: w).padding(1); if done { Cut(c: 3).fill(Look.cyan).padding(4.5) }
+            case .core: Rectangle().strokeBorder(edge, lineWidth: w).padding(2); if done || hot { Rectangle().fill(done ? Look.cyan : edge).padding(5.5) }
             case .street: RoundedRectangle(cornerRadius: 4).strokeBorder(edge, lineWidth: w).padding(1); if done { RoundedRectangle(cornerRadius: 2).fill(Look.cyan).padding(4.5) }
             case .signal: Circle().fill(done ? Look.cyan : edge.opacity(hot ? 1 : 0.30)).padding(done || hot ? 3.5 : 2)
             case .halo, .depth: Circle().strokeBorder(edge, lineWidth: w).padding(1.5); if done { Circle().fill(Look.cyan).padding(5) }
@@ -219,7 +224,7 @@ struct Tabs: View {
             .background { if on { Rectangle().strokeBorder(Look.cyan, lineWidth: 1.3).background(Look.cyan.opacity(0.12)).padding(.horizontal, 2).matchedGeometryEffect(id: "at", in: ns) } }.padding(.bottom, 10)
         case .gold: Text(m.title).type(13.5, 600, on ? Look.veil : Look.soft).padding(.vertical, 6).frame(maxWidth: .infinity)
             .background { if on { Cut(c: 7).fill(Look.cyan).matchedGeometryEffect(id: "at", in: ns) } }.padding(.bottom, 5)
-        case .street, .signal, .halo, .depth:   // the phone's; on the Mac each of these has its own way round
+        case .core, .street, .signal, .halo, .depth:   // the phone's; on the Mac each of these has its own way round
             VStack(spacing: 5) { Image(systemName: m.icon).font(.system(size: 21, weight: .light)).frame(height: 26); Text(m.title).type(12, on ? 600 : 500, on ? Look.ink : Look.faint) }.foregroundStyle(on ? Look.cyan : Look.soft).padding(.vertical, 3)
         case .mind: Text(m.title).type(on ? 16 : 14.5, on ? 600 : 500, on ? Look.ink : Look.faint).shadow(color: on ? Look.cyan.opacity(0.7) : .clear, radius: 7).padding(.vertical, 7)
         }

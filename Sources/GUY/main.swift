@@ -86,7 +86,7 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
     private func drag(_ e: NSEvent) -> NSEvent? {
         guard e.window === widget else { return e }
         switch e.type {
-        case .leftMouseDown: if e.locationInWindow.y > wH - (Look.theme == .halo ? 74 : 108), e.locationInWindow.x > (Look.theme == .halo ? 60 : Look.theme == .signal ? 170 : 130), e.locationInWindow.x < wW - 80 { grab = (NSEvent.mouseLocation, widget.frame.origin) }
+        case .leftMouseDown: if e.locationInWindow.y > wH - (Look.theme == .halo ? 74 : Look.theme == .core ? 52 : 108), e.locationInWindow.x > (Look.theme == .halo || Look.theme == .core ? 30 : Look.theme == .signal ? 170 : 130), e.locationInWindow.x < wW - 80 { grab = (NSEvent.mouseLocation, widget.frame.origin) }
         case .leftMouseDragged: if let (m, o) = grab { let p = NSEvent.mouseLocation; widget.setFrameOrigin(NSPoint(x: o.x + p.x - m.x, y: o.y + p.y - m.y)); return nil }
         default: if grab != nil { grab = nil; UserDefaults.standard.set(NSStringFromPoint(NSPoint(x: widget.frame.minX, y: widget.frame.maxY)), forKey: "widgetTop") }
         }

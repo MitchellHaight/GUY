@@ -40,7 +40,7 @@ struct NotchView: View {
     }
     // MARK: The loose looks: the same words and cards, as separate pieces hanging below the notch
     private var loose: some View {
-        Group { switch Look.theme { case .street: street; case .signal: signal; case .halo: halo; default: depth } }
+        Group { switch Look.theme { case .core: core; case .street: street; case .signal: signal; case .halo: halo; default: depth } }
             .padding(.top, 50).frame(width: 720, alignment: .top).opacity(here || still ? 1 : 0)
             .onChange(of: guy.out, initial: true) { _, o in withAnimation(o ? .easeOut(duration: 0.30) : .easeIn(duration: 0.14)) { here = o } }
     }
@@ -56,6 +56,17 @@ struct NotchView: View {
     private var field: some View { Field(hint: "Ask, tell or add something", text: $typed, submit: { let t = typed; typed = ""; guy.take(t) }, focusNow: true) }
     private var wide: Bool { if case .morning = guy.card { return true }; return false }
 
+    private var core: some View {
+        let f = Facts(guy)
+        return VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 20) {
+                him(176).padding(.vertical, -8).padding(.leading, -6)
+                VStack(alignment: .leading, spacing: 9) { HStack { Text(status).type(15, 600, tone); Spacer(); controls }; Hair(color: tone); words(28); if guy.typing { field } }.padding(.top, 8)
+            }
+            if guy.card != .none { card.padding(16).frame(maxWidth: .infinity, alignment: .leading).modifier(Plate()) }
+            else { HStack(spacing: 8) { ForEach([WidgetMode.now, .tasks, .day, .fitness], id: \.self) { m in let s = f.say(m); VStack(alignment: .leading, spacing: 1) { Text(m == .now ? "Next" : m.title).type(12.5, 600, Look.soft); Text(s.0).type(15.5, 600, m == .tasks && f.hot != nil ? Look.ember : Look.ink).lineLimit(1) }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 11).padding(.vertical, 8).modifier(Plate()).accessibilityElement(children: .combine) } } }
+        }.padding(18).frame(width: 650).piece("all", .card, r: 20)
+    }
     private var street: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 18) {

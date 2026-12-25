@@ -1,4 +1,4 @@
-/// GUY's eight bodies. Each is an instrument made of light, never a cartoon: thin lines, real depth, slow movement.
+/// GUY's nine bodies. Each is an instrument made of light, never a cartoon: thin lines, real depth, slow movement.
 /// p = time, sound level, slow phase, pixels. g = where he's looking, blink. m = listening, thinking, speaking, pushing (0 to 1).
 enum Faces {
     static let src = """
@@ -116,6 +116,27 @@ enum Faces {
         // thinking: the point goes round a thin track
         float2 q = .52 * float2(sin(ph * 2.4), cos(ph * 2.4)); col = mix(col, float3(1) * ln(r - .52, .012, aa) * .38, m.y); col = mix(col, max(col, Y * max(smoothstep(.115 + aa, .115, length(uv - q)), exp(-length(uv - q) * 8.) * .4)), m.y);
         return light(col);
+    }
+
+    // ---- Core: the workshop dial. A lit globe in the middle, his voice around it, the hours of the day, and two arms that sweep round the outside ----
+    fragment float4 f_core(V in [[stage_in]], constant U &u [[buffer(0)]]) {
+        float t = u.p.x, lev = u.p.y, ph = u.p.z, aa = 2.2 / u.p.w; float2 g = u.g.xy, uv = in.uv; float4 m = u.m; const float T = 6.28318; float fine = smoothstep(130., 300., u.p.w), w = mix(.012, .0045, fine);
+        float3 C = tone(float3(.34, .92, .82), m), W = float3(.92, 1., .98), R = float3(1., .27, .32), col = 0; float amp = lev * max(m.x, m.z);
+        { LAY(.05) float in_ = smoothstep(.41 + aa, .41, r); float shade = .5 + .5 * dot(p, normalize(float2(-.4, .8))) / .41; col += C * in_ * (.07 + .17 * shade * shade + .20 * lev) + C * exp(-r * r * 22.) * (.10 + lev * .55);
+          float cross = ln(p.y, w * .5, aa) + ln(p.x, w * .5, aa); col += W * cross * smoothstep(.41 + aa, .41, r) * smoothstep(.355 - aa, .355, r) * .8; col += mix(C, W, .4) * ln(r - .41, w * .7, aa) * .75; }
+        { LAY(.03) float q = fract(a + 1.) * 120., k = floor(q), x = abs(fract(q) - .5); float mir = min(k, 119. - k); float s = n2(float2(mir * .31, t * 5.)) * .8 + n2(float2(mir * .09 + 7., t * 2.2)) * .5; float h = .008 + amp * .085 * s;
+          col += C * smoothstep(.30 + aa * 20., .30, x) * smoothstep(h + aa, h, abs(r - .475)) * (.55 + amp * .9); }
+        { LAY(.012) float e = aa * .4 + .001; col += C * ln(r - .575, w * .5, aa) * .55; float sp = -ph * .13; col += R * ln(r - .575, w * 1.7, aa) * (arc(a, sp, .15, e) + arc(a, sp + .46, .05, e)); }
+        float r = length(uv), a = fract(atan2(uv.x, uv.y) / T + 1.);
+        { float k = a * 144., x = abs(fract(k + .5) - .5) / 144. * T * r, big = step(abs(fmod(floor(k + .5), 6.)), .5); col += W * smoothstep(w * .6 + aa, w * .6, x) * smoothstep(.625 - aa, .625, r) * smoothstep(.642 + big * .022 + aa, .642 + big * .022, r) * (.35 + big * .45) * fine; }
+        // the hours. Dim until there's something in them; the widget lights the ones you've logged
+        { float q = a * 24., k = floor(q), x = abs(fract(q) - .5); float seg = smoothstep(.40 + aa * 5., .40, x) * smoothstep(.70 - aa, .70, r) * smoothstep(.77 + aa, .77, r); float run = pow(.5 + .5 * cos((k / 24. - ph * .42) * T), 7.);
+          col += mix(C, W, .35) * seg * (.20 + m.y * run * .85 + m.x * .18 + m.z * (.08 + lev * .5)); }
+        col += C * ln(r - .80, w * .5, aa) * .50;
+        // two arms, each ending in a block. They close in while he listens
+        { LAY(-.022) float e = aa * .4 + .001, sp = ph * .10, len = mix(.31, .20, m.x), b = fract(a + 1. - sp); float half_ = fract(b * 2.) * .5; col += W * ln(r - .905, w * 1.5, aa) * smoothstep(0., e, half_) * smoothstep(len + e, len, half_) * .95;
+          float cap = max(smoothstep(.010 + e, .010, abs(half_ - .010)), smoothstep(.010 + e, .010, abs(half_ - len + .010))); col += W * cap * smoothstep(.872 - aa, .872, r) * smoothstep(.948 + aa, .948, r); }
+        return light(col * (1. - m.w * .05));
     }
 
     // ---- Halo: a ring of light. Brighter where he's looking, and a voice bends it ----

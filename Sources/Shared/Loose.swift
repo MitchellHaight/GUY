@@ -115,7 +115,7 @@ struct LooseWidget: View {
     var body: some View {
         let _ = guy.version
         let f = Facts(guy)
-        Group { switch Look.theme { case .street: StreetWidget(guy: guy, f: f); case .signal: SignalWidget(guy: guy, f: f); case .halo: HaloWidget(guy: guy, f: f); default: DepthWidget(guy: guy, f: f) } }
+        Group { switch Look.theme { case .core: CoreWidget(guy: guy, f: f); case .street: StreetWidget(guy: guy, f: f); case .signal: SignalWidget(guy: guy, f: f); case .halo: HaloWidget(guy: guy, f: f); default: DepthWidget(guy: guy, f: f) } }
             .task(id: guy.version) { if guy.report == nil { guy.workOutIncome(guy.today.month) } }
     }
 }
@@ -124,11 +124,142 @@ struct Notes: View {
     @ObservedObject var guy: Guy; var r: CGFloat = 14
     var body: some View {
         if let p = guy.problem ?? (guy.connected ? guy.calendarProblem : nil) { Text(p).type(14, 550, Look.amber).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.vertical, 11).modifier(NoteBack(id: "problem", r: r)) }
-        if guy.mode == .now, let h = guy.openHour { HourAsk(guy: guy, day: h.0, hour: h.1, guess: h.2).id(h.1).frame(width: Look.theme == .street ? Span.w - 68 : 300).padding(.horizontal, 16).padding(.vertical, 12).modifier(NoteBack(id: "hour", r: r)) }
+        if guy.mode == .now, let h = guy.openHour { HourAsk(guy: guy, day: h.0, hour: h.1, guess: h.2).id(h.1).frame(width: Look.theme == .street ? Span.w - 68 : Look.theme == .core ? Span.w - 60 : 300).padding(.horizontal, 16).padding(.vertical, 12).modifier(NoteBack(id: "hour", r: r)) }
     }
 }
 
-private struct NoteBack: ViewModifier { let id: String, r: CGFloat; func body(content: Content) -> some View { if Look.theme == .signal { content.piece(id, .card, r: r) } else { content.inner(r) } } }
+private struct NoteBack: ViewModifier { let id: String, r: CGFloat; func body(content: Content) -> some View { if Look.theme == .core { content.modifier(Plate()) } else if Look.theme == .signal { content.piece(id, .card, r: r) } else { content.inner(r) } } }
+
+// MARK: Core
+
+/// The outline round a readout: a thin line, one corner cut, one stretch of the top drawn heavier, and two pins.
+struct Plate: ViewModifier {
+    var on = false, flip = false
+    func body(content: Content) -> some View {
+        content.background { Canvas { c, s in
+            let k: CGFloat = 9, w = s.width, h = s.height; if flip { c.translateBy(x: w, y: 0); c.scaleBy(x: -1, y: 1) }
+            let p = Path { p in p.addLines([.init(x: k, y: 0.5), .init(x: w - 0.5, y: 0.5), .init(x: w - 0.5, y: h - 0.5), .init(x: 0.5, y: h - 0.5), .init(x: 0.5, y: k)]); p.closeSubpath() }
+            c.fill(p, with: .color((on ? Look.cyan : .white).opacity(on ? 0.15 : 0.045))); c.stroke(p, with: .color((on ? Look.cyan : Look.ink).opacity(on ? 0.95 : 0.36)), lineWidth: 1)
+            c.fill(Path(CGRect(x: k, y: 0, width: min(30, w * 0.3), height: 2.4)), with: .color(on ? Look.cyan : Look.ink.opacity(0.85)))
+            for q in [CGPoint(x: w - 0.5, y: h - 0.5), CGPoint(x: 0.5, y: h - 0.5)] { c.fill(Path(CGRect(x: q.x - 1.8, y: q.y - 1.8, width: 3.6, height: 3.6)), with: .color(on ? Look.cyan : Look.ink.opacity(0.8))) }
+        }.allowsHitTesting(false) }
+    }
+}
+/// A row of little blocks. Bright ones are there, dim ones aren't yet.
+struct Blocks: View {
+    let k: [Color?]; var h: CGFloat = 7
+    var body: some View { HStack(spacing: 2) { ForEach(Array(k.enumerated()), id: \.offset) { Rectangle().fill($0.element ?? Look.ink.opacity(0.17)) } }.frame(height: h).accessibilityHidden(true) }
+}
+struct CoreWidget: View {
+    @ObservedObject var guy: Guy; let f: Facts
+    private var now: Bool { guy.mode == .now }
+    var body: some View {
+        let w = Span.w - 28, d: CGFloat = now ? w - 150 : 128, side = (w - d) / 2 + (now ? 9 : -4)
+        VStack(spacing: 11) {
+            HStack { Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(15, 600, Look.soft); Spacer(); Gear(guy: guy).padding(.vertical, -4) }.padding(.leading, 2)
+            ZStack {
+                dial(d)
+                HStack(spacing: 0) {
+                VStack(spacing: now ? 22 : 7) { readout(.tasks); readout(.day) }.frame(width: side)
+                Spacer(minLength: 0)
+                VStack(spacing: now ? 22 : 7) { readout(.fitness, flip: true); readout(.income, flip: true) }.frame(width: side)
+            } }.frame(width: w)
+            if now {
+                ahead
+                Notes(guy: guy)
+                if let t = f.hot ?? f.due.first { TaskRow(guy: guy, t: t, full: false).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 7).modifier(Plate()) }
+            } else {
+                VStack(alignment: .leading, spacing: 8) { HStack { Text(guy.mode.title).type(20, 300); Spacer(); Button("Close") { go(guy, .now) }.buttonStyle(WordButton()).padding(.vertical, -5) }; FullPane(guy: guy) }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(14).modifier(Plate())
+            }
+        }.frame(width: w, alignment: .top).padding(14).piece("all", .card, r: 18)
+    }
+    private func dial(_ d: CGFloat) -> some View {
+        ZStack {
+            OrbView(mood: guy.out ? guy.mood : .idle, fps: guy.out ? 30 : 15).frame(width: d, height: d).allowsHitTesting(false)
+            CoreDial(guy: guy, f: f).frame(width: d, height: d)
+            Button { guy.summon() } label: {
+                let t = clock(guy.now).split(separator: " ")
+                VStack(spacing: now ? -3 : 0) { Text(t.first ?? "").type(now ? 35 : 21, 300).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6); if now, t.count > 1 { Text(t[1]).type(13, 600, Look.soft) } }.padding(.top, now ? 4 : 0).frame(width: d * 0.40, height: d * 0.40).contentShape(Circle())
+            }.buttonStyle(.plain).help("Talk to GUY").accessibilityLabel("Talk to GUY")
+        }
+    }
+    /// What each readout charts, from what's really recorded.
+    @ViewBuilder private func chart(_ m: WidgetMode) -> some View {
+        let h = Calendar.current.component(.hour, from: guy.now)
+        switch m {
+        case .now: EmptyView()
+        case .tasks:   // one block for each task due today or finished today
+            let l = Array(repeating: Look.cyan as Color?, count: f.done) + f.due.map { $0.streak >= 3 ? Look.ember : nil }; Blocks(k: l.isEmpty ? [nil] : Array(l.prefix(12)))
+        case .day: Blocks(k: (6..<24).map { f.hours.contains($0) ? Look.cyan : $0 == h ? Look.ember : nil })   // 6am to midnight
+        case .fitness:   // minutes for each day this week
+            let days = weekDays, top = max(1, days.compactMap { $0 }.max() ?? 1)
+            HStack(alignment: .bottom, spacing: 3) { ForEach(Array(days.enumerated()), id: \.offset) { Rectangle().fill(($0.element ?? 0) > 0 ? Look.cyan : Look.ink.opacity(0.17)).frame(height: ($0.element ?? 0) > 0 ? max(3, 14 * $0.element! / top) : 2) } }.frame(height: 14, alignment: .bottom).accessibilityHidden(true)
+        case .income: MonthLine(points: money, days: Calendar.current.range(of: .day, in: .month, for: guy.now)?.count ?? 30, at: Calendar.current.component(.day, from: guy.now)).frame(height: 14)
+        }
+    }
+    private var weekDays: [Double?] {
+        let wd = (Calendar.current.component(.weekday, from: guy.today.start()) - Calendar.current.firstWeekday + 7) % 7
+        return (0..<7).map { i in i > wd ? nil : f.week.filter { Day($0.start) == guy.today.adding(i - wd) }.reduce(0) { $0 + $1.minutes } }
+    }
+    /// This month's income as it added up, day by day, in the currency listed first.
+    private var money: [(Int, Double)] {
+        guard let r = guy.report, r.month == guy.today.month, let c = r.totals.first?.currency else { return [] }
+        let rows = r.lines.filter { $0.business.currency == c }.flatMap { (try? guy.store.income($0.business.id, month: r.month)) ?? [] }; var sum = 0.0
+        return rows.map { (Calendar.current.component(.day, from: $0.day.start()), Double($0.cents)) }.sorted { $0.0 < $1.0 }.map { sum += $0.1; return ($0.0, sum) }
+    }
+    private func readout(_ m: WidgetMode, flip: Bool = false) -> some View {
+        let on = guy.mode == m, s = f.say(m)
+        return Button { go(guy, on ? .now : m) } label: {
+            VStack(alignment: .leading, spacing: now ? 4 : 2) {
+                Text(m.title).type(13, 600, on ? Look.cyan : Look.soft)
+                Text(s.0).font(.system(size: 17, weight: .medium).width(.condensed)).foregroundStyle(m == .tasks && f.hot != nil ? Look.ember : Look.ink).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                if now { Spacer(minLength: 0); chart(m) }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 9).padding(.vertical, now ? 9 : 7).frame(height: now ? 82 : 56).modifier(Plate(on: on, flip: flip)).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("\(m.title), \(s.0) \(s.1)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+    @ViewBuilder private var ahead: some View {
+        if let m = f.cur ?? f.next {
+            let left = f.cur != nil ? m.end.timeIntervalSince(guy.now) / max(1, m.end.timeIntervalSince(m.start)) : (f.minsToNext ?? 999) / 60, soon = f.cur != nil || left <= 1
+            VStack(spacing: 9) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(m.title).type(20, 300).lineLimit(1); Spacer(minLength: 0)
+                    Text(f.cur != nil ? "until \(Say.time(m.end))" : soon ? "in \(f.say(.now).0)" : Day(m.start) == guy.today ? "at \(Say.time(m.start))" : "\(Say.day(Day(m.start), today: guy.today)) at \(Say.time(m.start))").type(15, 600, Look.cyan).lineLimit(1).fixedSize()
+                    if soon, let u = m.link { Link(destination: u) { Text("Join") }.buttonStyle(GlassButton(tint: Look.cyan)).padding(.vertical, -6) }
+                }
+                if soon { let n = max(1, Int((left * 24).rounded(.up))); Blocks(k: (0..<24).map { $0 < n ? (n <= 4 ? Look.ember : Look.cyan) : nil }, h: 5) }   // time left: an hour's worth before it starts, the meeting itself once it has
+            }.padding(.horizontal, 14).padding(.vertical, 11).modifier(Plate())
+        } else { HStack { if guy.connected { Text("Nothing coming up").type(18, 300) } else { Agenda(guy: guy, day: guy.today) }; Spacer(minLength: 0) }.padding(.horizontal, 14).padding(.vertical, 11).modifier(Plate()) }
+    }
+}
+/// A step up each day money came in. The faint line is the month still to go.
+struct MonthLine: View {
+    let points: [(Int, Double)], days: Int, at: Int
+    var body: some View {
+        Canvas { c, s in
+            let x = { (d: Int) in s.width * CGFloat(d) / CGFloat(max(1, days)) }, top = points.last?.1 ?? 0
+            c.stroke(Path { $0.move(to: .init(x: 0, y: s.height - 0.5)); $0.addLine(to: .init(x: s.width, y: s.height - 0.5)) }, with: .color(Look.ink.opacity(0.25)), lineWidth: 1)
+            guard top > 0 else { return }
+            var y = s.height - 1; let p = Path { p in p.move(to: .init(x: 0, y: y)); for q in points { p.addLine(to: .init(x: x(q.0), y: y)); y = s.height - 1 - (s.height - 3) * q.1 / top; p.addLine(to: .init(x: x(q.0), y: y)) }; p.addLine(to: .init(x: x(at), y: y)) }
+            c.stroke(p, with: .color(Look.cyan), lineWidth: 1.5); c.fill(Path(CGRect(x: x(at) - 2, y: y - 2, width: 4, height: 4)), with: .color(Look.ink))
+        }.accessibilityHidden(true)
+    }
+}
+/// Your day around the dial, noon at the top. A lit block is an hour you've logged, an arc is a meeting, and the red needle is now.
+struct CoreDial: View {
+    @ObservedObject var guy: Guy; let f: Facts
+    var body: some View {
+        let cal = Calendar.current, hr = { (d: Date) in Double(cal.component(.hour, from: d)) + Double(cal.component(.minute, from: d)) / 60 }, ms = guy.meetings.filter { !$0.allDay && Day($0.start) == guy.today }
+        Canvas { c, s in
+            let R = s.width / 2, o = CGPoint(x: R, y: R), ang = { (h: Double) in Angle.radians((h - 12) / 24 * 2 * .pi - .pi / 2) }, at = { (h: Double, r: CGFloat) in CGPoint(x: o.x + r * cos(ang(h).radians), y: o.y + r * sin(ang(h).radians)) }
+            func arc(_ a: Double, _ b: Double, _ r: CGFloat, _ w: CGFloat, _ k: Color) { c.stroke(Path { $0.addArc(center: o, radius: r, startAngle: ang(a), endAngle: ang(b), clockwise: false) }, with: .color(k), style: StrokeStyle(lineWidth: w)) }
+            for h in f.hours { arc(Double(h) + 0.10, Double(h) + 0.90, R * 0.735, R * 0.07, Look.ink) }
+            for m in ms { let a = hr(m.start), b = Day(m.end) == guy.today ? hr(m.end) : 24; arc(a, max(a + 0.3, b), R * 0.835, max(3, R * 0.045), m.end < guy.now ? Look.cyan.opacity(0.4) : Look.cyan) }
+            let n = hr(guy.now); c.stroke(Path { $0.move(to: at(n, R * 0.60)); $0.addLine(to: at(n, R * 0.86)) }, with: .color(Look.ember), lineWidth: max(1.6, R * 0.018))
+            c.fill(Path { p in p.move(to: at(n, R * 0.80)); p.addLine(to: at(n - 0.28, R * 0.92)); p.addLine(to: at(n + 0.28, R * 0.92)); p.closeSubpath() }, with: .color(Look.ember))
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
 
 // MARK: Street
 
