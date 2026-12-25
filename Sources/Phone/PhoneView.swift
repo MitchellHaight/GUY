@@ -120,7 +120,7 @@ struct Marks: View {
 struct PhoneSettings: View {
     @ObservedObject var guy: Guy; @ObservedObject var link: MacLink
     @Environment(\.dismiss) private var close
-    @State private var code = ""; @State private var bad = false; @State private var sure = false
+    @State private var code = ""; @State private var bad = false; @State private var sure = false; @State private var health = SleepLink.on; @State private var note: String?
     var body: some View {
         NavigationStack {
             Form {
@@ -144,6 +144,10 @@ struct PhoneSettings: View {
                 Section("Voice") {
                     Toggle("Speak out loud when I talk to him", isOn: Binding(get: { guy.speak }, set: { guy.speak = $0 }))
                     Text("He uses the phone's own British voice here. When you type, he answers in writing.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("Sleep") {
+                    Toggle("Read my sleep from Health", isOn: Binding(get: { health }, set: { v in health = v; note = nil; if v { Task { note = await SleepLink.turnOn(guy) } } else { SleepLink.on = false } }))
+                    Text(note ?? "Any watch or tracker that saves to Apple Health works. GUY sees hours slept and resting heart rate, and nothing else.").font(.footnote).foregroundStyle(note == nil ? Color.secondary : .orange)
                 }
                 Section("Reminders") {
                     Toggle("Tell me 5 minutes before a meeting", isOn: Binding(get: { guy.pushy != .silent }, set: { guy.pushy = $0 ? .rare : .silent; Bells.set(guy) }))

@@ -60,7 +60,7 @@ struct SettingsView: View {
                 Text("He notes which app is in front, not what's in it, and keeps that on this Mac. If you answer him about an hour, his one-line guess goes to his brain with your answer.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Calendar") {
-                if guy.source != .none { LabeledContent(guy.source == .google ? "Google Calendar" : "Mac Calendar") { Button("Disconnect") { if guy.source == .google { guy.cal.signOut() }; guy.source = .none } }
+                if guy.source != .none { LabeledContent(guy.source == .google ? "Google Calendar" : "Mac Calendar") { Button("Disconnect") { if guy.source == .google, !guy.mailOn { guy.cal.signOut() }; guy.source = .none } }
                     Text(guy.calendarProblem ?? guy.calendarAt.map { "Last read at \(Say.time($0))." } ?? "Reading.").font(.caption).foregroundStyle(guy.calendarProblem == nil ? Color.secondary : .orange) }
                 else {
                     LabeledContent("Google account already in the Mac's Calendar app") { Button("Use it") { Task { msg = await guy.cal.askMac(); if msg == nil { guy.source = .mac; if !guy.cal.macHasGoogle { msg = "Connected, but there's no Google account in Calendar yet. Add it under System Settings, Internet Accounts." } } } } }
@@ -71,6 +71,14 @@ struct SettingsView: View {
                     }
                 }
                 if let m = msg { Text(m).foregroundStyle(.orange) }
+            }
+            Section("Email") {
+                if guy.mailOn { LabeledContent("Gmail") { Button("Disconnect") { guy.mailOn = false; if guy.source != .google { guy.cal.signOut() } } }; Text("Say \u{201C}check my email\u{201D}. He reads the last three days, offers tasks, and puts replies in Drafts. He can't send.").font(.caption).foregroundStyle(.secondary) }
+                else {
+                    Text("Needs your own Google client ID and secret, the same kind as the calendar. Steps are in GOOGLE-CALENDAR.md. When you ask, he reads the last three days of your inbox, and what he reads goes to his brain, Claude. He can't send.").font(.caption).foregroundStyle(.secondary)
+                    TextField("Client ID", text: $gid); SecureField("Client secret", text: $gsec)
+                    Button(busy ? "Waiting for Google" : "Sign in to Gmail") { busy = true; msg = nil; Task { do { try await guy.cal.signIn(id: gid.trimmingCharacters(in: .whitespaces), secret: gsec.trimmingCharacters(in: .whitespaces), mail: true); gsec = ""; guy.mailOn = true } catch { msg = error.localizedDescription }; busy = false } }.disabled(busy || gid.isEmpty || gsec.isEmpty)
+                }
             }
             Section("Brain") {
                 Picker("Thinks with", selection: Binding(get: { guy.brainID }, set: { guy.brainID = $0 })) { Text("Strongest: \(guy.brains.first?.label ?? (guy.looking ? "looking" : "none found"))").tag(""); ForEach(guy.brains) { Text($0.label).tag($0.id) } }

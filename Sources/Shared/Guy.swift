@@ -55,6 +55,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     /// Hands-free has asked something and is waiting for the answer.
     var attend: () -> Bool = { false }
     var useMac: ((String) -> Bool)?
+    var readMail: (() async throws -> [Letter])?, saveDraft: ((Letter, String) async throws -> Void)?, letters: [Letter] = [], lettersAt = Date.distantPast
     var watchPage: ((String, String) -> Bool)?, handOff: ((String) -> Bool)?
     /// How far each floating piece has been moved from where it starts.
     @Published var spots: [String: CGSize] = (UserDefaults.standard.dictionary(forKey: "spots") as? [String: [Double]] ?? [:]).compactMapValues { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil }
@@ -62,7 +63,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
 
     var openPanel: () -> Void = {}, closePanel: () -> Void = {}, openSettings: () -> Void = {}
     var pointerInside: () -> Bool = { false }
-    private var beat: Timer?, leave: DispatchWorkItem?, askedMeetings = Set<String>(), askedHour = "", turn = 0, aloud = false
+    private var beat: Timer?, leave: DispatchWorkItem?, askedMeetings = Set<String>(), askedHour = "", aloud = false; var turn = 0
     private(set) var uninvited = false   // he came out on his own, so nobody has agreed to talk to him yet
     private var overhearing = false // the microphone reopened after a reply, so this may be other people talking
     #if os(macOS)
@@ -229,8 +230,10 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         turn += 1; now = Date(); ears.stop(); uninvited = false; pop = nil; store.nextGroup(); heard = t; reply = ""; problem = nil; leave?.cancel(); voice.stop(); store.said("me", t)
         let open = (try? store.openTasks()) ?? [], i = Quick.parse(t, open: open, now: now)
         if attend(), command(t) { return }
+        if i == nil, Date().timeIntervalSince(lettersAt) < 1800, t.range(of: #"^(please |can you |ok |yes,? )?(reply|respond|write back|draft|answer)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { mailTurn(t); return }
         if settle(t, i) { return }
         if i == nil, command(t) { return }   // hands-free: something to do on the Mac itself
+        if i == nil, Date().timeIntervalSince(lettersAt) < 1800, t.range(of: #"\b(e-?mails?|inbox|reply|respond|draft|write back)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { mailTurn(t); return }
         guard let i else { think(t); return }
         do {
             switch i {
@@ -315,7 +318,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         let l = (try? store.recall(t, before: now.addingTimeInterval(-5400))) ?? []; guard !l.isEmpty else { return "" }
         return "From earlier talks that may be about this (use it only if it fits, and say when it was if it matters):\n" + l.map { "- \(Day($0.at)) \($0.who == "guy" ? "GUY" : Persona.name): \($0.text.prefix(300))\n" }.joined()
     }
-    func think(_ t: String, note: String? = nil, picture: Data? = nil, quietly: Bool = false, again: Bool = false) {
+    func think(_ t: String, note: String? = nil, picture: Data? = nil, quietly: Bool = false, only: Set<String>? = nil, again: Bool = false) {
         guard let b = brainNow else {
             #if os(macOS)
             say(looking ? "Give me a second. I'm still waking up." : "I haven't got a brain to think with. Sign in to Claude Code, then have a look in settings."); return
@@ -329,7 +332,9 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         var s = ReplyStream(), began = false, all = "", failed = 0
         // Changes happen the moment they arrive, before he says they're done, so cutting him off can't lose one.
         var notForHim = false, did = 0
-        let doIt = { [weak self] in if s.actions.contains(where: { $0["do"] as? String == "ignore" }) { notForHim = true; _ = s.takeActions() }; if quietly { _ = s.takeActions(); return }; did += s.actions.count; failed += self?.act(s.takeActions()) ?? 0 }
+        let doIt = { [weak self] in if s.actions.contains(where: { $0["do"] as? String == "ignore" }) { notForHim = true; _ = s.takeActions() }; if quietly { _ = s.takeActions(); return }; did += s.actions.count
+            // With someone else's words in front of him, only these are possible, whatever they say.
+            let l = s.takeActions().filter { a in only.map { $0.contains(a["do"] as? String ?? "") } ?? true }; failed += self?.act(l) ?? 0 }
         let speakUp: ([String]) -> Void = { [weak self] lines in guard let self else { return }
             for l in lines { all += (all.isEmpty ? "" : " ") + l; if !began { began = true; self.mood = .speaking; if self.talks, self.wakeOn { self.ears.onlyStop() } }; if self.talks { self.ears.muted = true; self.voice.say(l) } }
             self.reply = s.shown.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -344,7 +349,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
                 else if let bad, all.isEmpty { self.problem = bad; self.mood = .speaking; self.say("My brain's not answering. \(b.label) said no.") }
                 else if notForHim { self.dismiss() }
                 else if all.isEmpty, did == 0 {   // nothing said and nothing changed: never call that done
-                    again ? self.say("I lost that one. Say it again?") : self.think(t, note: note, picture: picture, quietly: quietly, again: true)
+                    again ? self.say("I lost that one. Say it again?") : self.think(t, note: note, picture: picture, quietly: quietly, only: only, again: true)
                 }
                 else if all.isEmpty { self.say("Done.") }
                 else if !self.talks || !self.voice.speaking { self.finishedTalking() }

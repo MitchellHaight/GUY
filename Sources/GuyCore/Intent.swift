@@ -3,7 +3,7 @@ import Foundation
 /// Things GUY can answer straight from the owner's data, with no model and no wait.
 public enum Intent: Equatable {
     case next, agenda(Day), tasks, avoiding, income(String), show(String), yes, no, dismiss
-    case undo, dump, plan, wrap, goals, bills, memory, explain, more, follow(Bool), handsFree(Bool)
+    case undo, dump, plan, wrap, goals, bills, mail, memory, explain, more, follow(Bool), handsFree(Bool)
     case addTask(String, Day?, Date?), finished(Int), logHour(Int, String), run(meters: Double, minutes: Double)
 }
 
@@ -66,6 +66,7 @@ public enum Quick {
         if m(q, #"^(?:(?:let's |do (?:the |my )?)?(?:evening |daily )?wrap ?-?up(?: (?:the|my) day)?|wrap up (?:the|my) day|how did (?:today|i) (?:go|do)(?: today)?|how was (?:my|today))$"#) != nil { return .wrap }
         if m(q, #"^(?:(?:show|show me|what are|how are|how's|check) )?(?:my |the )?(?:goals|habits|goals and habits)(?: (?:going|looking|doing))?$"#) != nil { return .goals }
         if m(q, #"^(?:(?:show|show me|what are|what's|which) )?(?:my |the )?(?:bills|renewals|bills and renewals)(?: (?:are )?(?:due|coming up))?$"#) != nil { return .bills }
+        if m(q, #"^(?:(?:can you )?(?:check|read|go through|look at|sort)(?: me)?(?: through)? my (?:e-?mails?|inbox|mail)|(?:is there )?anything (?:new |important )?in my (?:e-?mails?|inbox|mail)|what's in my (?:e-?mails?|inbox|mail)|(?:any|do i have any) (?:new )?(?:e-?mails?|mail))$"#) != nil { return .mail }
         if m(q, #"^(?:what do you (?:remember|know)(?: about me)?|(?:show|show me|open) (?:your|my) memory)$"#) != nil { return .memory }
         if m(q, #"^(?:what(?:'s| is|s) (?:this|that)(?: (?:thing|on (?:my|the) screen|here|mean|error|chart))?|what (?:am i looking at|does (?:this|that|it) (?:mean|do|say))|explain (?:this|that|it|what i'm looking at|what this is|my screen|what's on my screen)(?: to me)?|help me understand (?:this|that))$"#) != nil { return .explain }
         if m(q, #"^(?:explain (?:things )?as i go|keep explaining|explain (?:everything|as we go))$"#) != nil { return .follow(true) }

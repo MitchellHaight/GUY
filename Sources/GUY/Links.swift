@@ -97,7 +97,20 @@ final class HotKey {
         if let n = j["refresh_token"] as? String, !Keychain.set("google.refresh", n) { throw DBError(description: "The Keychain wouldn't save the Google sign-in.") }
         return t
     }
-    func signIn(id: String, secret: String) async throws {
+    // MARK: Gmail. It reads the inbox and saves drafts. Nothing in this app can send.
+    private func gmail(_ path: String, _ q: [URLQueryItem] = [], post: Data? = nil) async throws -> Data {
+        var c = URLComponents(string: "https://gmail.googleapis.com/gmail/v1/users/me/" + path)!; c.queryItems = q.isEmpty ? nil : q
+        var r = URLRequest(url: c.url!); r.timeoutInterval = 20; r.setValue("Bearer \(try await access())", forHTTPHeaderField: "Authorization"); if let post { r.httpMethod = "POST"; r.httpBody = post; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        let (d, resp) = try await URLSession.shared.data(for: r), code = (resp as? HTTPURLResponse)?.statusCode ?? 0; if code == 401 { token = nil }
+        guard code == 200 else { throw DBError(description: code == 401 ? "Google signed me out. Connect email again in settings." : code == 403 ? "Google won't let me in. Check that the Gmail API is turned on and that you ticked both email boxes." : "Gmail answered with error \(code).") }; return d
+    }
+    func inbox() async throws -> [Letter] {
+        let j = try JSONSerialization.jsonObject(with: try await gmail("messages", [.init(name: "q", value: "in:inbox newer_than:3d -category:promotions -category:social"), .init(name: "maxResults", value: "15")])) as? [String: Any]
+        var out: [Letter] = []; for m in j?["messages"] as? [[String: Any]] ?? [] { if let i = m["id"] as? String, let l = Letter(gmail: try await gmail("messages/\(i)", [.init(name: "format", value: "full")])) { out.append(l) } }; return out
+    }
+    func save(_ l: Letter, _ words: String) async throws { _ = try await gmail("drafts", post: l.draft(words)) }
+
+    func signIn(id: String, secret: String, mail: Bool = false) async throws {
         func rnd() -> String { Data((0..<32).map { _ in UInt8.random(in: 0...255) }).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
         let verifier = rnd(), state = rnd()
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
@@ -112,7 +125,7 @@ final class HotKey {
         }
         let back = "http://127.0.0.1:\(port)"
         var u = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-        u.queryItems = ["client_id": id, "redirect_uri": back, "response_type": "code", "scope": "https://www.googleapis.com/auth/calendar.readonly", "access_type": "offline", "prompt": "consent", "state": state, "code_challenge": challenge, "code_challenge_method": "S256"].map { URLQueryItem(name: $0.key, value: $0.value) }
+        u.queryItems = ["client_id": id, "redirect_uri": back, "response_type": "code", "scope": "https://www.googleapis.com/auth/calendar.readonly" + (mail ? " https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose" : ""), "access_type": "offline", "prompt": "consent", "state": state, "code_challenge": challenge, "code_challenge_method": "S256"].map { URLQueryItem(name: $0.key, value: $0.value) }
         let code: String = try await withCheckedThrowingContinuation { c in
             var done = false
             func end(_ r: Result<String, Error>) { guard !done else { return }; done = true; c.resume(with: r) }

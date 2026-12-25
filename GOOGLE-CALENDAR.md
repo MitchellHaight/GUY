@@ -22,3 +22,12 @@ This takes about ten minutes, once. Google changes these pages now and then, so 
 The ID, the secret and the sign-in go into the macOS Keychain. Nothing goes in a file.
 
 **It signs you out every week.** Google does that to apps in Testing. Under Audience, press **Publish app**, then sign in again from GUY's settings. If Publish is greyed out, fill in the Branding page first. Some people report it staying greyed out; if that happens, use the easy way.
+
+## Email, if you want it
+Use the same project and the same client ID and secret.
+
+1. In APIs & Services, Library, enable the **Gmail API** as well.
+2. In GUY's settings, under Email, paste the ID and secret and press **Sign in to Gmail**.
+3. Tick both email boxes on Google's page: one to read, one to manage drafts.
+
+Google's permission for drafts also covers sending. GUY has no code that sends, so nothing goes out until you press Send yourself.

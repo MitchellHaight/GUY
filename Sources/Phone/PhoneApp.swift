@@ -20,7 +20,7 @@ import SwiftUI
                 .onAppear { guy.closePanel = { Sound.off() } }
         }.onChange(of: phase, initial: true) { _, p in
             switch p {
-            case .active: guy.begin(); link.resume()
+            case .active: guy.begin(); link.resume(); Task { await SleepLink.read(guy) }
             case .background: guy.end(); link.pause(); Bells.set(guy)
             default: break
             }

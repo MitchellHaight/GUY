@@ -31,7 +31,7 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
         RunLoop.main.add(t, forMode: .common); watch = t
         dragged = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in self?.drag(e) ?? e }
         let make = { [weak self] (s: Stage) in guard let s2 = self else { return }; s2.arms = Hands(s2.guy, s) }; make(testDir == nil ? RealStage() : FakeStage())
-        errands = Errands(guy); services = Services(guy); NSApp.servicesProvider = services
+        guy.linkMail(); errands = Errands(guy); services = Services(guy); NSApp.servicesProvider = services
         guy.showMemory = { [weak self] in self?.memory() }; guy.explain = { [weak self] in self?.explain() }; guy.follow = { [weak self] in self?.follow($0) }
         look2.pressed = { [weak self] in MainActor.assumeIsolated { self?.explain() } }; _ = look2.register(14, 0x0A00)   // Option+Shift+E
         guy.onTheme = { [weak self] in self?.dress() }; dress()

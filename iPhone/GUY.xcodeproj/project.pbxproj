@@ -82,6 +82,7 @@
 		00000000A10000000000000C = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = GUY.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -90,6 +91,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = GUY;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "GUY reads your sleep and resting heart rate so he can tell you when to go easy and when to push. He never writes to Health.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "GUY finds your own Mac on this Wi-Fi so the two stay the same. The link is encrypted.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "GUY listens when you tap him. What you say is turned into text on this phone and no sound is saved.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "GUY turns what you say into text on this phone.";
@@ -110,6 +112,7 @@
 		00000000A10000000000000D = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = GUY.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -118,6 +121,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = GUY;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "GUY reads your sleep and resting heart rate so he can tell you when to go easy and when to push. He never writes to Health.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "GUY finds your own Mac on this Wi-Fi so the two stay the same. The link is encrypted.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "GUY listens when you tap him. What you say is turned into text on this phone and no sound is saved.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "GUY turns what you say into text on this phone.";

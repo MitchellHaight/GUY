@@ -12,7 +12,12 @@ Read `PLAN.md` for the design and the rules. This file is the state of things.
 - Memory: `~/Library/Application Support/GUY/guy.db`. Settings: defaults domain `local.guy`. Secrets: Keychain service `local.guy`.
 - `Sources/GuyCore` has no interface and holds the logic. `Sources/GUY` is the app; `Guy.swift` is the centre of it.
 
+- `Hands.swift` works a `Stage`: the real Mac, or `FakeStage` in a `--test` copy, which never touches a real app. Test commands for it: `page mail`, `page evil`, `steps`. Also `mailbox` (a pretend inbox), `explain <text>`.
+- `Eyes.swift` reads the screen, `Errands.swift` does background research and page checks, `Mail.swift` reads Gmail and writes drafts. The iPhone app is `iPhone/GUY.xcodeproj` with `Sources/Phone`.
+
 ## Learned the hard way
+- Give the model whole examples of each step. With a shorthand list it invented its own shapes and wasted two steps.
+- His own voice comes out of the speakers, so "stop" only counts when his current sentence doesn't contain it.
 - Actions from the brain run as they arrive, before the words. They used to run at the end, and cutting GUY off lost a task he'd said he'd saved.
 - Apple's recogniser needs `AssetInventory.reserve` first. When asked to finish early it sometimes returns only a full stop, so `Ears.heard` keeps the words it had.
 - `-key NO` settings arrive as text, so read them with `d.bool`, never `as? Bool`.

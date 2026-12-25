@@ -49,9 +49,17 @@ extension Guy {
         case .follow(let on): follow(on)
         case .more: if seen != nil { more(t) } else { think(t) }
         case .handsFree(let on): hands(on)
+        case .mail: mail(t)
         default: think(t)
         }
     }
+    /// Reads the newest email, once, because it was asked for.
+    func mail(_ t: String) {
+        guard let r = readMail else { say(Device.mac ? "I can't see your email yet. Connect it in settings. Until then, select an email, right-click, and pick Services." : "I need the Mac for that. Ask me there."); return }
+        mood = .thinking; let me = turn
+        Task { do { let l = try await r(); guard me == turn else { return }; letters = l; lettersAt = Date(); mailTurn(t) } catch { guard me == turn else { return }; say("I couldn't get your email. \(error.localizedDescription)") } }
+    }
+    func mailTurn(_ t: String) { think(t, note: Persona.mail(letters, now: now), only: ["propose", "draft_email"]) }
     func undo() {
         guard Device.mac else { say("I can only take things back from the Mac."); return }
         do { say(try store.undoLast().map { "Undone. That was \($0)." } ?? "There's nothing of mine left to undo today."); workOutIncome(today.month) } catch { say("I couldn't undo that. \(error.localizedDescription)") }
@@ -100,6 +108,9 @@ extension Guy {
         case "drop_bill": guard let id, try store.bills().contains(where: { $0.id == id }) else { return false }; try store.dropBill(id); card = .life
         case "watch_page": guard let u = s("url"), let w = s("what"), watchPage?(u, w) == true else { return false }; mode = .life
         case "use_mac": guard let g = s("goal"), useMac?(g) == true else { return false }
+        case "draft_email":
+            guard let k = (a["n"] as? NSNumber)?.intValue, letters.indices.contains(k - 1), let t = s("text"), let f = saveDraft else { return false }; let l = letters[k - 1]
+            Task { do { try await f(l, t) } catch { say("That draft didn't save. \(error.localizedDescription)") } }
         case "hand_off": guard let j = s("job"), handOff?(j) == true else { return false }
         default: return false
         }
