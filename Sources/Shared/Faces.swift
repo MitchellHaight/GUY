@@ -1,4 +1,4 @@
-/// GUY's four bodies. Each is an instrument made of light, never a cartoon: thin lines, real depth, slow movement.
+/// GUY's eight bodies. Each is an instrument made of light, never a cartoon: thin lines, real depth, slow movement.
 /// p = time, sound level, slow phase, pixels. g = where he's looking, blink. m = listening, thinking, speaking, pushing (0 to 1).
 enum Faces {
     static let src = """
@@ -91,6 +91,51 @@ enum Faces {
           float k = a1 * 48., x = abs(fract(k + .5) - .5) / 48. * T * r; c += smoothstep(.0035 + aa, .0035, x) * smoothstep(.842 - aa, .842, r) * smoothstep(.862 + aa, .862, r) * arc(a1, sp + .24, .22, e) * fine * .8; }
         float2 hl = rot(uv - float2(-.20, .34), .55) / float2(.24, .045); w += exp(-dot(hl, hl)) * .13;   // the glass in front
         return light(C * c + HOT * w);
+    }
+
+    // ---- Street: a direction finder. He's the arrow; sound leaves it as sweeps ahead ----
+    fragment float4 f_street(V in [[stage_in]], constant U &u [[buffer(0)]]) {
+        float t = u.p.x, lev = u.p.y, ph = u.p.z, aa = 2.2 / u.p.w; float2 g = u.g.xy, uv = in.uv; float4 m = u.m; const float T = 6.28318; float fine = smoothstep(130., 300., u.p.w), w = mix(.016, .0065, fine);
+        float3 LIME = mix(mix(float3(.66, 1., .16), float3(.26, .90, 1.), m.y), float3(1., .38, .28), m.w), CY = mix(float3(.26, .90, 1.), float3(1., .38, .28), m.w); float r = length(uv), a = fract(atan2(uv.x, uv.y) / T + 1.); float3 col = 0;
+        float turn = -g.x * .55 + m.y * ph * 1.6; float2 p = rot(uv - g * .03, -turn);
+        float ring = ln(r - .74, w, aa); float ha = fract(a + turn / T); ring *= 1. - m.y * .75 * (1. - arc(ha, .0, .30, .02)); col += float3(1) * ring * .82;
+        float k = a * 36., x = abs(fract(k + .5) - .5) / 36. * T * r, big = step(abs(fmod(floor(k + .5), 9.)), .5); col += float3(1) * smoothstep(w * .7 + aa, w * .7, x) * smoothstep(.80 - aa, .80, r) * smoothstep(.835 + big * .05 + aa, .835 + big * .05, r) * (.45 + big * .5) * fine;
+        // the arrow: a folded sheet, one side lit
+        float2 q = p; q.x = abs(q.x); float edge = dot(q - float2(0, .30), normalize(float2(.52, .235))), notch = dot(q - float2(0, -.115), normalize(float2(-.115, -.235))); float body = smoothstep(aa, -aa, max(edge, notch)); col += LIME * body * (p.x < 0 ? 1. : .72);
+        float amp = lev * max(m.z, m.x); for (int i = 0; i < 3; i++) { float R = .42 + float(i) * .095, on = smoothstep(.10 + float(i) * .22, .28 + float(i) * .22, amp + (m.x + m.z) * .16); float wide = .10 + .02 * float(i); float s = smoothstep(wide + .015, wide, abs(fract(atan2(p.x, p.y) / T + .5) - .5)); col += mix(LIME, CY, float(i & 1)) * ln(length(p) - R, w * 1.5, aa) * s * on; }
+        return light(col);
+    }
+
+    // ---- Signal: one point of light. It opens into a line when there's sound ----
+    fragment float4 f_signal(V in [[stage_in]], constant U &u [[buffer(0)]]) {
+        float t = u.p.x, lev = u.p.y, ph = u.p.z, aa = 2.2 / u.p.w; float2 g = u.g.xy, uv = in.uv - g * .05; float4 m = u.m; const float T = 6.28318;
+        float3 Y = mix(float3(1., .86, .19), float3(1., .42, .28), m.w); float talk = max(m.x, m.z), amp = lev * talk; float3 col = 0; float r = length(uv);
+        float open = min(1., talk), dot_ = smoothstep(.185 + aa, .185, r) * (1. - open); float3 REST = mix(float3(1), Y, m.w); col = max(REST * dot_, REST * exp(-r * 6.) * .30 * (1. - open));
+        // seven bars, tallest in the middle
+        float k = uv.x / .17, i = clamp(floor(k + .5), -3., 3.); float s = n2(float2(i * 1.7 + 4., t * 5.)); float h = .035 + amp * (.62 - abs(i) * .13) * (.45 + s * .9) + talk * .03; float2 b = float2(uv.x - i * .17, uv.y); b.y = b.y - clamp(b.y, -h, h); float3 BAR = mix(float3(1), Y, step(abs(i), .5)); col += BAR * smoothstep(.040 + aa, .040, length(b)) * open;
+        // thinking: the point goes round a thin track
+        float2 q = .52 * float2(sin(ph * 2.4), cos(ph * 2.4)); col = mix(col, float3(1) * ln(r - .52, .012, aa) * .38, m.y); col = mix(col, max(col, Y * max(smoothstep(.115 + aa, .115, length(uv - q)), exp(-length(uv - q) * 8.) * .4)), m.y);
+        return light(col);
+    }
+
+    // ---- Halo: a ring of light. Brighter where he's looking, and a voice bends it ----
+    fragment float4 f_halo(V in [[stage_in]], constant U &u [[buffer(0)]]) {
+        float t = u.p.x, lev = u.p.y, ph = u.p.z, aa = 2.2 / u.p.w; float2 g = u.g.xy, uv = in.uv; float4 m = u.m; float r = length(uv); float2 d = r > 1e-4 ? uv / r : float2(0, 1); float fine = smoothstep(130., 300., u.p.w);
+        float3 C = mix(mix(float3(.22, .46, 1.), float3(1., .66, .30), m.y), float3(1., .24, .28), m.w); float amp = lev * (m.z + m.x * .7);
+        float wob = ((n2(d * 1.5 + float2(t * .9, 3.)) - .5) * 1.5 + (n2(d * 2.6 - float2(0, t * 1.2)) - .5) * .6) * amp * .055; float R = .74 + wob + .004 * sin(t * .7); float x = r - R;
+        float top = .5 + .5 * dot(d, normalize(float2(.25, 1.) + g * .8)); float slow = n2(d * 1.6 + ph * .5); float2 run = float2(sin(ph * 3.), cos(ph * 3.)); float lit = mix(.42 + .58 * pow(top, 1.6) * (.7 + .6 * slow), .15 + 1.1 * pow(max(0., dot(d, run) * .5 + .5), 4.), m.y) * (1. + amp * .5);
+        float core = ln(x, mix(.017, .0085, fine), aa * 1.3); float in_ = x < 0 ? 1. : 0.; float glow = exp(-abs(x) * mix(34., 17., in_)) * .62 + exp(-abs(x) * 7.) * .17; float second = ln(r - (.74 - wob * 1.6) + .030, .0022, aa) * .55 * fine;
+        float3 col = float3(.93, .97, 1.) * core * (.35 + .75 * lit) + C * glow * lit * 1.25 + mix(C, float3(1), .5) * second * lit; col += C * in_ * exp(-pow(max(0., .74 - r), 1.) * 9.) * .10; col *= smoothstep(1.0, .90, r); return light(col);
+    }
+
+    // ---- Depth: panes of glass going back into the distance. Sound travels through them, front to back ----
+    static float box(float2 p, float b, float c) { float2 q = abs(p) - b + c; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - c; }
+    fragment float4 f_depth(V in [[stage_in]], constant U &u [[buffer(0)]]) {
+        float t = u.p.x, lev = u.p.y, ph = u.p.z, aa = 2.2 / u.p.w; float2 g = u.g.xy, uv = in.uv; float4 m = u.m; float fine = smoothstep(130., 300., u.p.w); float3 C = mix(mix(float3(1), float3(1., .88, .70), m.y), float3(1., .44, .36), m.w); float c = 0, amp = lev * max(m.x, m.z); int N = fine > .5 ? 7 : 4;
+        for (int i = 0; i < N; i++) { float z = float(i) / float(N - 1), k = 1. / (1. + z * 2.6); float wave = amp * .10 * sin(t * 9. - z * 6.) * (1. - z * .4) + amp * .05; float2 p = uv - g * .10 * z - float2(0, .055) * z * (1. - k) * 2.; p = rot(p, m.y * .09 * sin(ph * 2.2 - z * 2.4)); float s = .74 * k * (1. + wave); float d = box(p, s, s * .30);
+            float b = mix(1., .30, z); if (m.x + m.z > .01) b += amp * .9 * pow(max(0., sin(t * 6. - z * 5.)), 6.); c += ln(d, mix(.013, .0055, fine) * mix(1., .6, z), aa) * b; c += smoothstep(0., -aa, d) * .022; }
+        float2 e = uv - g * .10 - float2(0, .079); c += exp(-dot(e, e) * 260.) * (.9 + lev) + exp(-dot(e, e) * 28.) * (.12 + lev * .3);
+        return light(C * c);
     }
 
     // ---- Mind: a globe of light. Bands of circuitry around a bright centre, and a voice travels through it as a wave ----

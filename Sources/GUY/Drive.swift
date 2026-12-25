@@ -38,6 +38,7 @@ import GuyCore
         case "say": if !g.out { g.summon() }; g.take(a)
         case "hear": do { try g.ears.hear(URL(fileURLWithPath: a)) } catch { log("can't play that: \(error)") }
         case "mode": if let m = WidgetMode(rawValue: a) { g.mode = m }
+        case "example": Snapshots.example(g, at: Date()); UserDefaults.standard.setVolatileDomain(["calendar": "mac"], forName: UserDefaults.argumentDomain)
         case "volume": g.voice.volume = Float(a) ?? 1
         case "unlocked": g.locked = false; if g.wakeOn { g.ears.start(.wake) }
         case "done": g.dismiss()

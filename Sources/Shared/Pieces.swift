@@ -114,7 +114,7 @@ struct Columns: View {
         VStack(alignment: .leading, spacing: 4) {
             if let s = sel { Text("\(s.id): \(s.words)").type(13, 550, Look.soft).contentTransition(.identity) }
             Chart(bars) { b in
-                BarMark(x: .value("When", b.id), y: .value("Amount", b.value), width: .fixed(14)).cornerRadius(Look.theme == .flight || Look.theme == .gold ? 0 : 4).foregroundStyle(Look.bar(b.id == sel?.id))
+                BarMark(x: .value("When", b.id), y: .value("Amount", b.value), width: .fixed(14)).cornerRadius(Look.theme == .flight || Look.theme == .gold ? 0 : Look.theme == .signal ? 7 : 4).foregroundStyle(Look.bar(b.id == sel?.id))
             }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 2)) { _ in AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6)).foregroundStyle(Look.line) } }
             .chartXAxis { AxisMarks { v in AxisValueLabel { if let s = v.as(String.self) { Text(s).type(11.5, 500, Look.faint) } } } }

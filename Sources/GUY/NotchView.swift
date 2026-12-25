@@ -17,7 +17,8 @@ struct NotchView: View {
     }
     var status: String { switch guy.mood { case .idle: guy.typing ? "Type it" : guy.wakeOn ? "Say “\(guy.phrase)” to answer" : "Press \(guy.keyLabel) to answer"; case .listening: "Listening"; case .thinking: "Thinking"; case .speaking: "Speaking"; case .pushing: "Straight up" } }
     var tone: Color { switch guy.mood { case .thinking: Look.amber; case .pushing: Look.ember; default: Look.cyan } }
-    var body: some View {
+    var body: some View { if Look.theme.loose { loose } else { panel } }
+    private var panel: some View {
         HStack(alignment: .top, spacing: 22) {
             OrbView(mood: guy.mood, level: { [guy] in guy.mood == .listening ? guy.ears.level : guy.voice.level })
                 .frame(width: 168, height: 168).padding(.leading, -18).padding(.vertical, -14)
@@ -36,6 +37,58 @@ struct NotchView: View {
         .padding(.leading, 58).padding(.trailing, 62).padding(.top, 54).padding(.bottom, 34).frame(width: 684, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height($0) }
         .onChange(of: guy.out, initial: true) { _, o in withAnimation(o ? .easeOut(duration: 0.38).delay(0.06) : .easeIn(duration: 0.14)) { here = o } }
+    }
+    // MARK: The loose looks: the same words and cards, as separate pieces hanging below the notch
+    private var loose: some View {
+        Group { switch Look.theme { case .street: street; case .signal: signal; case .halo: halo; default: depth } }
+            .padding(.top, 50).frame(width: 720, alignment: .top).opacity(here || still ? 1 : 0)
+            .onChange(of: guy.out, initial: true) { _, o in withAnimation(o ? .easeOut(duration: 0.30) : .easeIn(duration: 0.14)) { here = o } }
+    }
+    private func him(_ s: CGFloat) -> some View {
+        OrbView(mood: guy.mood, level: { [guy] in guy.mood == .listening ? guy.ears.level : guy.voice.level }).frame(width: s, height: s).contentShape(Circle()).onTapGesture { guy.hotkeyPressed() }.accessibilityLabel("GUY, \(status)").accessibilityAddTraits(.isButton)
+    }
+    private var controls: some View {
+        HStack(spacing: 14) { Button(guy.typing ? "Talk" : "Type") { guy.typing ? guy.listen() : guy.type() }.buttonStyle(WordButton()).padding(.vertical, -5); Button("Done") { guy.dismiss() }.buttonStyle(WordButton()).padding(.vertical, -5) }
+    }
+    private func words(_ big: CGFloat, _ align: TextAlignment = .leading) -> some View {
+        Text(line).font(Look.font(line.count > 130 ? big * 0.68 : line.count > 70 ? big * 0.8 : big, 300)).foregroundStyle(guy.reply.isEmpty && guy.mood != .idle && !guy.heard.isEmpty ? Look.soft : Look.ink).multilineTextAlignment(align).lineSpacing(Look.theme == .street ? -6 : 3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+    private var field: some View { Field(hint: "Ask, tell or add something", text: $typed, submit: { let t = typed; typed = ""; guy.take(t) }, focusNow: true) }
+    private var wide: Bool { if case .morning = guy.card { return true }; return false }
+
+    private var street: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 18) {
+                him(124).padding(.top, -6)
+                VStack(alignment: .leading, spacing: 8) { HStack { Text(status).type(14.5, 600, tone); Spacer(); controls }; words(30); if guy.typing { field } }.padding(.top, 10)
+            }
+            if guy.card != .none { card.padding(16).frame(maxWidth: .infinity, alignment: .leading).inner(12).padding(.leading, wide ? 0 : 142) }
+        }.padding(18).frame(width: 640).piece("all", .card, r: 26)
+    }
+    private var signal: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 10) { him(46); Text(status).type(17, 300); controls.padding(.leading, 10) }.padding(.leading, 8).padding(.trailing, 20).frame(height: 56).piece("top", .card, r: 28)
+            if !line.isEmpty || guy.typing { VStack(alignment: .leading, spacing: 12) { if !line.isEmpty { words(25) }; if guy.typing { field.frame(width: 440) } }.padding(.horizontal, 26).padding(.vertical, 18).frame(maxWidth: 580).fixedSize(horizontal: false, vertical: true).piece("say", .card, r: 28) }
+            if guy.card != .none { card.padding(.horizontal, 24).padding(.vertical, 18).frame(width: wide ? 580 : 420, alignment: .leading).piece("card", .card, r: 28) }
+        }
+    }
+    private var halo: some View {
+        VStack(spacing: 2) {
+            ZStack { him(200); Text(status).type(14.5, 600, tone).multilineTextAlignment(.center).frame(width: 110) }.padding(.top, -10)
+            VStack(spacing: 12) { words(29, .center); if guy.typing { field.frame(width: 420) }; controls }.fixedSize(horizontal: false, vertical: true)
+            if guy.card != .none { Hair().padding(.vertical, 12); card.frame(width: wide ? 520 : 400, alignment: .leading) }
+        }.padding(.horizontal, 34).padding(.bottom, 24).frame(width: 600).piece("all", .card, r: 44)
+    }
+    /// What you said is the pane behind. What he says is in front of it, and anything to act on is nearest.
+    private var depth: some View {
+        VStack(spacing: 0) {
+            if !guy.reply.isEmpty, !guy.heard.isEmpty { Text(guy.heard).type(15, 500, Look.soft).lineLimit(1).padding(.horizontal, 22).frame(width: 580, height: 42, alignment: .leading).piece("heard", .back, r: 20) }
+            HStack(alignment: .top, spacing: 18) {
+                him(118)
+                VStack(alignment: .leading, spacing: 8) { HStack { Text(status).type(14, 600, tone); Spacer(); controls }; words(28); if guy.typing { field } }.padding(.top, 8)
+            }.padding(.leading, 18).padding(.trailing, 28).padding(.vertical, 18).frame(width: 640).piece("say", .card, r: 26)
+            if guy.card != .none { card.padding(.horizontal, 28).padding(.vertical, 20).frame(width: 690, alignment: .leading).piece("card", .card, r: 28).padding(.top, 6) }
+        }
     }
     @ViewBuilder var card: some View {
         let _ = guy.version

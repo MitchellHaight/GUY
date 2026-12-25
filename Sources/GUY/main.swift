@@ -11,7 +11,7 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
 @MainActor final class App: NSObject, NSApplicationDelegate {
     var guy: Guy!, host: PhoneHost!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
     var testDir: String?, drive: Drive?
-    let nW: CGFloat = 780, nH: CGFloat = 760, wW: CGFloat = 460, wH: CGFloat = 760
+    let nW: CGFloat = 780, nH: CGFloat = 760, wW: CGFloat = 460, wH: CGFloat = 850
     private var notchBody: CGFloat = 220, grab: (NSPoint, NSPoint)?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -50,7 +50,7 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
         notch.onEscape = { [weak self] in self?.guy.dismiss() }
         let root = NSView(frame: NSRect(x: 0, y: 0, width: nW, height: nH)); root.wantsLayer = true
         notchGlass = GlassView(frame: root.bounds, rest: r, docked: true, fullWidth: 684); root.addSubview(notchGlass)
-        let h = HostView(rootView: NotchView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.notchBody = max(190, min(700, v)); if s.guy.out { s.notchGlass.set(open: true, height: s.notchBody) } }).modifier(Dressed(guy: guy)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
+        let h = HostView(rootView: NotchView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.notchBody = max(190, min(700, v)); if s.guy.out { s.notchGlass.set(open: true, height: s.notchBody) } }).modifier(Dressed(guy: guy)).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top).modifier(Pieces(to: notchGlass)))
         h.frame = root.bounds; h.sizingOptions = []; h.safeAreaRegions = []; root.addSubview(h); notch.contentView = root
         notchGlass.onSettle = { [weak self] open in if !open { self?.notch.orderOut(nil) } }
         placeNotch()
@@ -71,14 +71,14 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
         let root = NSView(frame: NSRect(x: 0, y: 0, width: wW, height: wH)); root.wantsLayer = true
         let x = (wW - WidgetView.width) / 2, box = GlassView.Box(l: x, r: x + WidgetView.width, t: 20, b: 320)
         widgetGlass = GlassView(frame: root.bounds, rest: box, docked: false, fullWidth: WidgetView.width); root.addSubview(widgetGlass)
-        let h = HostView(rootView: WidgetView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.widgetGlass.set(open: true, height: min(s.wH - 30, v)) }).modifier(Dressed(guy: guy)).padding(.top, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
+        let h = HostView(rootView: WidgetView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.widgetGlass.set(open: true, height: min(s.wH - 30, v)) }).modifier(Dressed(guy: guy)).padding(.top, 20).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top).modifier(Pieces(to: widgetGlass)))
         h.frame = root.bounds; h.sizingOptions = []; h.safeAreaRegions = []; root.addSubview(h); widget.contentView = root
         placeWidget(); widgetLevel(); widget.orderFrontRegardless()
     }
     private var onTop: Bool { get { UserDefaults.standard.bool(forKey: "widgetOnTop") } set { UserDefaults.standard.set(newValue, forKey: "widgetOnTop") } }
     private func widgetLevel() { widget.level = onTop ? .floating : .init(Int(CGWindowLevelForKey(.desktopIconWindow)) + 1) }
     private func placeWidget() {
-        let d = UserDefaults.standard, saved = d.string(forKey: "widgetAt").map(NSPointFromString)
+        let d = UserDefaults.standard, saved = d.string(forKey: "widgetTop").map(NSPointFromString).map { NSPoint(x: $0.x, y: $0.y - wH) } ?? d.string(forKey: "widgetAt").map(NSPointFromString).map { NSPoint(x: $0.x, y: $0.y + 760 - wH) }
         if let s = saved, NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSPoint(x: s.x + wW / 2, y: s.y + wH - 60)) }) { widget.setFrameOrigin(s); return }
         let f = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame; widget.setFrameOrigin(NSPoint(x: f.maxX - wW + 6, y: f.maxY - wH))
     }
@@ -86,9 +86,9 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
     private func drag(_ e: NSEvent) -> NSEvent? {
         guard e.window === widget else { return e }
         switch e.type {
-        case .leftMouseDown: if e.locationInWindow.y > wH - 108, e.locationInWindow.x > 130, e.locationInWindow.x < wW - 80 { grab = (NSEvent.mouseLocation, widget.frame.origin) }
+        case .leftMouseDown: if e.locationInWindow.y > wH - (Look.theme == .halo ? 74 : 108), e.locationInWindow.x > (Look.theme == .halo ? 60 : Look.theme == .signal ? 170 : 130), e.locationInWindow.x < wW - 80 { grab = (NSEvent.mouseLocation, widget.frame.origin) }
         case .leftMouseDragged: if let (m, o) = grab { let p = NSEvent.mouseLocation; widget.setFrameOrigin(NSPoint(x: o.x + p.x - m.x, y: o.y + p.y - m.y)); return nil }
-        default: if grab != nil { grab = nil; UserDefaults.standard.set(NSStringFromPoint(widget.frame.origin), forKey: "widgetAt") }
+        default: if grab != nil { grab = nil; UserDefaults.standard.set(NSStringFromPoint(NSPoint(x: widget.frame.minX, y: widget.frame.maxY)), forKey: "widgetTop") }
         }
         return e
     }

@@ -9,7 +9,8 @@ import SwiftUI
 struct WidgetView: View {
     @ObservedObject var guy: Guy; var height: (CGFloat) -> Void = { _ in }
     static let width: CGFloat = 392
-    var body: some View {
+    var body: some View { if Look.theme.loose { LooseWidget(guy: guy) } else { panel } }
+    @ViewBuilder private var panel: some View {
         let _ = guy.version
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
@@ -75,7 +76,7 @@ struct Tall<C: View>: View {
     let max: CGFloat; @ViewBuilder let content: C; @State private var h: CGFloat = 0
     @Environment(\.still) var still
     var body: some View {
-        if still || !Device.mac { content } else { ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h = $0 } }.scrollIndicators(h > max ? .automatic : .never).frame(height: min(max, h)) }
+        if still || !Device.mac { content } else { ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h = $0 } }.scrollIndicators(h > max ? .automatic : .never).frame(height: min(Look.theme.loose ? max * 0.8 : max, h)) }
     }
 }
 

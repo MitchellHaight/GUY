@@ -7,7 +7,7 @@ bin="$(swift build -c release --show-bin-path)/GUY"
 [[ -x "$bin" ]] || { echo "The build failed."; exit 1; }
 app=.build/GUY.app
 rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin" "$app/Contents/MacOS/GUY"; cp App/Info.plist "$app/Contents/"; cp Resources/* "$app/Contents/Resources/"
+cp "$bin" "$app/Contents/MacOS/GUY"; cp App/Info.plist "$app/Contents/"; mkdir -p Resources; for f in Resources/*(N); do cp "$f" "$app/Contents/Resources/"; done
 if [[ ! -f Resources/GUY.icns ]]; then
   "$bin" --icon .build/GUY.iconset && iconutil -c icns .build/GUY.iconset -o Resources/GUY.icns && cp Resources/GUY.icns "$app/Contents/Resources/"
 fi

@@ -22,26 +22,32 @@ import SwiftUI
         blank.out = true; blank.mood = .listening; notch(blank, dir + "/notch-listening.png")
 
         let g = Guy(store: try! Store(path: ":memory:")), s = g.store, t = g.today; g.looking = false
-        _ = try! s.addTask("Example: call the bank", due: t.adding(-4)); _ = try! s.addTask("Example: send the invoice", due: t); _ = try! s.addTask("Example: book a dentist", due: t.adding(2)); _ = try! s.addTask("Example: sort the garage")
-        try! s.rollOver()
-        g.now = t.at(14, 35); g.meetings = [Meeting(id: "1", title: "Example meeting", start: t.at(15), end: t.at(15, 30), link: URL(string: "https://example.com")), Meeting(id: "2", title: "Example dinner", start: t.at(19), end: t.at(21))]; g.calendarAt = g.now
-        try! s.logHour(t, 9, "Example: editing", origin: "told"); try! s.logHour(t, 10, "Example: email", origin: "confirmed"); try! s.addUse("Example app", from: t.at(13), to: t.at(14))
-        for (i, m) in [31.0, 26.5, 0, 48, 28, 33, 61, 40].enumerated() where m > 0 { try! s.add(Workout(start: t.adding(-7 * i).at(6), kind: "Run", minutes: m, meters: m * 185, effort: 6, feel: i == 0 ? "Example: legs heavy, finished strong" : "")) }
-        let b = try! s.addBusiness(name: "Example business"); for (d, c) in [(1, 120000), (2, 45050)] { try! s.addIncome(b, Day(y: t.y, m: t.m, d: d), cents: c) }
-        let last = Day(y: t.y, m: t.m, d: 1).adding(-1).month; try! s.confirmMonth(last, currency: "USD", cents: 98000, work: "")
-        g.report = IncomeReport(month: t.month, lines: [.init(business: try! s.businesses()[0], cents: 165050, working: "$1,200 + $450.50")])
+        example(g, at: t.at(14, 35)); g.now = t.at(14, 35)
         UserDefaults.standard.setVolatileDomain(["calendar": "mac"], forName: UserDefaults.argumentDomain)
         for m in WidgetMode.allCases { g.mode = m; widget(g, dir + "/example-\(m.rawValue).png") }
         g.out = true; g.mood = .pushing; g.card = .morning
         g.reply = Persona.morning(now: t.at(7), meetings: g.meetings, connected: true, open: try! s.openTasks(), avoiding: try! s.avoiding(), callOut: try! s.callOut(), lastWorkout: nil).joined(separator: " "); notch(g, dir + "/notch-example-morning.png")
         g.mood = .speaking; g.card = .hour(t, 13); g.pending = .hour(t, 13, "Example app"); g.reply = Persona.askHour(13, guess: "Example app"); notch(g, dir + "/notch-example-hour.png")
+        g.mode = .now; test(g, dir)
         let a = card(g, .now, dir), b2 = card(g, .income, dir)
         render(VStack(spacing: 26) {   // one tall picture to judge a look from a phone
             NotchView(guy: g).background(Pane(docked: true))
-            HStack(alignment: .top, spacing: 14) { a; b2 }.frame(width: 798)
+            HStack(alignment: .top, spacing: 14) { a; b2 }.frame(width: 814)
             HStack(spacing: 34) { ForEach([Mood.listening, .thinking, .pushing], id: \.self) { m in VStack(spacing: 4) { OrbView(mood: m).frame(width: 210, height: 210); Text(["listening": "Listening", "thinking": "Thinking", "pushing": "Pushing you"][m.rawValue]!).type(16, 500, .white.opacity(0.85)) } } }
         }.padding(.bottom, 26).frame(width: 830).background(wall), dir + "/look.png")
         g.card = .income(t.month); g.reply = Persona.income(g.report!, confirmed: []); notch(g, dir + "/notch-example-income.png")
+    }
+    /// Made-up entries, all marked "Example", for a memory that is thrown away.
+    static func example(_ g: Guy, at now: Date) {
+        let s = g.store, t = g.today
+        _ = try! s.addTask("Example: call the bank", due: t.adding(-4)); _ = try! s.addTask("Example: send the invoice", due: t); _ = try! s.addTask("Example: book a dentist", due: t.adding(2)); _ = try! s.addTask("Example: sort the garage")
+        try! s.rollOver()
+        g.meetings = [Meeting(id: "1", title: "Example meeting", start: now.addingTimeInterval(1500), end: now.addingTimeInterval(3300), link: URL(string: "https://example.com")), Meeting(id: "2", title: "Example dinner", start: now.addingTimeInterval(9900), end: now.addingTimeInterval(15300))]; g.calendarAt = now
+        try! s.logHour(t, 9, "Example: editing", origin: "told"); try! s.logHour(t, 10, "Example: email", origin: "confirmed"); try! s.addUse("Example app", from: t.at(13), to: t.at(14))
+        for (i, m) in [31.0, 26.5, 0, 48, 28, 33, 61, 40].enumerated() where m > 0 { try! s.add(Workout(start: t.adding(-7 * i).at(6), kind: "Run", minutes: m, meters: m * 185, effort: 6, feel: i == 0 ? "Example: legs heavy, finished strong" : "")) }
+        let b = try! s.addBusiness(name: "Example business"); for (d, c) in [(1, 120000), (2, 45050)] { try! s.addIncome(b, Day(y: t.y, m: t.m, d: d), cents: c) }
+        let last = Day(y: t.y, m: t.m, d: 1).adding(-1).month; try! s.confirmMonth(last, currency: "USD", cents: 98000, work: "")
+        g.report = IncomeReport(month: t.month, lines: [.init(business: try! s.businesses()[0], cents: 165050, working: "$1,200 + $450.50")])
     }
     /// The app icon: him, on dark glass.
     static func icon(to dir: String) {
@@ -74,8 +80,17 @@ import SwiftUI
         let k = 2.0, r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.bounds.width * k), pixelsHigh: Int(v.bounds.height * k), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         r.size = v.bounds.size; v.cacheDisplay(in: v.bounds, to: r); if let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: p)) }
     }
+    /// The hardest things to stand out from: a white page full of text and pictures, and a dark window full of code.
+    static func busy(_ dark: Bool) -> some View {
+        Canvas { c, z in
+            c.fill(Path(CGRect(origin: .zero, size: z)), with: .color(dark ? Color(0x15171C) : .white)); var y: CGFloat = 14, n = 7
+            while y < z.height { var x: CGFloat = CGFloat(n % 4) * 14 + 16; while x < z.width { n = (n * 73 + 41) % 997; let w = CGFloat(18 + n % 74); c.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: 8), cornerRadius: 2), with: .color(dark ? [Color(0x7FB4FF), Color(0xE5C07B), Color(0x98C379), Color(0xC8CCD4)][n % 4].opacity(0.75) : Color(0x30343A).opacity(0.8))); x += w + 8 }; y += 19 }
+            for (i, k) in [Color(0xE4572E), Color(0x17BEBB), Color(0xFFC914), Color(0x2E86FF)].enumerated() where !dark { c.fill(Path(roundedRect: CGRect(x: CGFloat(i) * z.width / 4 + 10, y: z.height * [0.12, 0.44, 0.30, 0.70][i], width: z.width / 4.6, height: 120), cornerRadius: 8), with: .color(k)) }
+        }
+    }
+    private static func test(_ g: Guy, _ dir: String) { for d in [false, true] { render(HStack(alignment: .top, spacing: 0) { WidgetView(guy: g).padding(24); NotchView(guy: g) }.padding(10).background(busy(d)), dir + "/over-\(d ? "dark" : "bright").png") } }
     static var wall: LinearGradient { LinearGradient(colors: [Color(0x8A6A54), Color(0x41605C), Color(0x1E3440)], startPoint: .topLeading, endPoint: .bottomTrailing) }
-    private static func card(_ g: Guy, _ m: WidgetMode, _ dir: String) -> some View { let p = dir + "/part-\(m.rawValue).png"; g.mode = m; g.out = false; render(WidgetView(guy: g).background(Pane()), p); g.out = true; defer { try? FileManager.default.removeItem(atPath: p) }; let i = NSImage(contentsOfFile: p) ?? NSImage(); return Image(nsImage: i).resizable().frame(width: WidgetView.width, height: WidgetView.width * i.size.height / max(1, i.size.width)) }
+    private static func card(_ g: Guy, _ m: WidgetMode, _ dir: String) -> some View { let p = dir + "/part-\(m.rawValue).png"; g.mode = m; g.out = false; let e: CGFloat = Look.theme.loose ? 30 : 0; render(WidgetView(guy: g).background(Pane()).padding(e), p); g.out = true; defer { try? FileManager.default.removeItem(atPath: p) }; let i = NSImage(contentsOfFile: p) ?? NSImage(); return Image(nsImage: i).padding(-e) }
     static func widget(_ g: Guy, _ p: String) { render(WidgetView(guy: g).background(Pane()).padding(24).background(wall), p) }
     static func notch(_ g: Guy, _ p: String) { render(NotchView(guy: g).background(Pane(docked: true)).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) }.padding([.horizontal, .bottom], 28).background(wall), p) }
 }

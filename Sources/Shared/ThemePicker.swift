@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The four looks. Click one and he changes straight away.
+/// The looks. Click one and he changes straight away.
 struct ThemePicker: View {
     @ObservedObject var guy: Guy
     @State private var faces: [Theme: CGImage] = [:]
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(106), spacing: 10), count: 4), spacing: 12) {
                 ForEach(Theme.allCases) { t in
                     Button { guy.theme = t } label: {
                         VStack(spacing: 6) {
