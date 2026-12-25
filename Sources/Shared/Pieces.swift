@@ -2,9 +2,6 @@ import Charts
 import GuyCore
 import SwiftUI
 
-/// A hairline with a lit start, the instrument layer's divider.
-struct Hair: View { var color = Look.cyan
-    var body: some View { LinearGradient(colors: [color.opacity(0.8), Look.line, Look.line.opacity(0.3)], startPoint: .leading, endPoint: .trailing).frame(height: 0.8) } }
 struct Empty: View {
     let title: String, hint: String
     var body: some View { VStack(alignment: .leading, spacing: 5) { Text(title).type(19, 300); Text(hint).type(14, 500, Look.soft).fixedSize(horizontal: false, vertical: true) }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6) }
@@ -15,7 +12,7 @@ struct Field: View {
     var body: some View {
         VStack(spacing: 5) {
             TextField("", text: $text, prompt: Text(hint).foregroundStyle(Look.faint)).textFieldStyle(.plain).type(15).focused($on).onSubmit(submit).accessibilityLabel(hint)
-            Rectangle().fill(on ? Look.cyan : Look.line).frame(height: 1)
+            Underline(on: on)
         }.onAppear { if focusNow { on = true } }
     }
 }
@@ -30,7 +27,7 @@ struct TaskRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Button { withAnimation(.easeOut(duration: 0.2)) { try? guy.store.setDone(t.id, t.done == nil) } } label: {
-                ZStack { Circle().strokeBorder(t.streak >= 3 ? Look.ember : Look.soft, lineWidth: 1.2); if t.done != nil { Circle().fill(Look.cyan).padding(3.5) } }.frame(width: 17, height: 17).padding(6).contentShape(Rectangle()).padding(-6)
+                Tick(done: t.done != nil, hot: t.streak >= 3 && t.done == nil).padding(6).contentShape(Rectangle()).padding(-6)
             }.buttonStyle(.plain).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3.5 }.accessibilityLabel(t.done == nil ? "Finish \(t.title)" : "Reopen \(t.title)")
             VStack(alignment: .leading, spacing: 1) {
                 if edit { Field(hint: "Task", text: $name, submit: { if !name.isEmpty { try? guy.store.rename(t.id, name) }; edit = false }, focusNow: true) }
@@ -52,7 +49,7 @@ struct TaskRow: View {
                     Button("Pick a day…") { date = (t.due ?? guy.today).start(); pick = true }
                     Button("No date") { try? guy.store.move(t.id, to: nil) }
                     Divider(); Button("Rename") { name = t.title; edit = true }; Button("Drop it", role: .destructive) { try? guy.store.drop(t.id) }
-                } label: { Text("Move").type(13, 550, Look.faint) }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                } label: { Text("Move").type(13, 600, Look.faint).contentShape(Rectangle()) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .popover(isPresented: $pick) { VStack { DatePicker("", selection: $date, in: guy.today.start()..., displayedComponents: .date).datePickerStyle(.graphical).labelsHidden(); Button("Set") { try? guy.store.move(t.id, to: Day(date)); pick = false } }.padding() }
             }
         }.padding(.vertical, 4)
@@ -109,7 +106,7 @@ struct Columns: View {
         VStack(alignment: .leading, spacing: 4) {
             if let s = sel { Text("\(s.id): \(s.words)").type(13, 550, Look.soft).contentTransition(.identity) }
             Chart(bars) { b in
-                BarMark(x: .value("When", b.id), y: .value("Amount", b.value), width: .fixed(14)).cornerRadius(4).foregroundStyle(b.id == sel?.id ? Look.cyan : Look.cyan.opacity(0.42))
+                BarMark(x: .value("When", b.id), y: .value("Amount", b.value), width: .fixed(14)).cornerRadius(Look.theme == .fight ? 0 : Look.theme == .ink ? 2 : 4).foregroundStyle(Look.bar(b.id == sel?.id))
             }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 2)) { _ in AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6)).foregroundStyle(Look.line) } }
             .chartXAxis { AxisMarks { v in AxisValueLabel { if let s = v.as(String.self) { Text(s).type(11.5, 500, Look.faint) } } } }

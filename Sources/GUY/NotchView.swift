@@ -28,7 +28,7 @@ struct NotchView: View {
                     Button(guy.typing ? "Talk" : "Type") { guy.typing ? guy.listen() : guy.type() }.buttonStyle(WordButton()).padding(.vertical, -7)
                     Button("Done") { guy.dismiss() }.buttonStyle(WordButton()).padding(.vertical, -7).padding(.leading, 10) }
                 Text(line).font(Look.font(line.count > 130 ? 18 : line.count > 70 ? 21 : 26, line.count > 70 ? 320 : 260))
-                    .foregroundStyle(guy.reply.isEmpty && guy.mood != .idle && !guy.heard.isEmpty ? Look.soft : Look.ink).lineSpacing(1).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .foregroundStyle(guy.reply.isEmpty && guy.mood != .idle && !guy.heard.isEmpty ? Look.soft : Look.ink).lineSpacing(Look.theme == .ink ? 5 : 1).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if guy.typing { Field(hint: "Ask, tell or add something", text: $typed, submit: { let t = typed; typed = ""; guy.take(t) }, focusNow: true) }
                 if guy.card != .none { Hair(color: tone).padding(.top, 2); card }
             }.opacity(here || still ? 1 : 0)

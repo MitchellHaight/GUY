@@ -8,7 +8,8 @@ let package = Package(
     targets: [
         .target(name: "GuyCore", linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "GuyCatch"),
-        .executableTarget(name: "GUY", dependencies: ["GuyCore", "GuyCatch"]),
+        // Sources/Shared is also compiled into the iPhone app.
+        .executableTarget(name: "GUY", dependencies: ["GuyCore", "GuyCatch"], path: "Sources", exclude: ["GuyCore", "GuyCatch"], sources: ["GUY", "Shared"]),
         .testTarget(name: "GuyCoreTests", dependencies: ["GuyCore"]),
     ],
     swiftLanguageModes: [.v5]

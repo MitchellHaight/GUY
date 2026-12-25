@@ -12,7 +12,7 @@ enum Theme: String, CaseIterable, Identifiable {
     var title: String { switch self { case .big: "Big Guy"; case .fight: "Fight Night"; case .eye: "Magic Eye"; case .ink: "Ink"; case .glass: "Glass" } }
     var blurb: String {
         switch self {
-        case .big: "A felt creature who hangs over the edge and watches you work."
+        case .big: "A soft felt creature who watches you work."
         case .fight: "Your cornerman, printed on a boxing poster."
         case .eye: "A glowing valve from an old British radio. The light closes as he talks."
         case .ink: "A drop of ink with a mind of its own, on quiet paper."
@@ -25,6 +25,9 @@ enum Theme: String, CaseIterable, Identifiable {
 
 enum Look {
     static var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .big
+    static func bar(_ on: Bool) -> Color { theme == .fight ? (on ? ember : ink) : on ? cyan : cyan.opacity(0.42) }
+    /// Borrow another theme for a moment, to draw a preview of it.
+    static func with<R>(_ t: Theme, _ f: () -> R) -> R { let was = theme; theme = t; defer { theme = was }; return f() }
     private static func c(_ big: UInt32, _ fight: UInt32, _ eye: UInt32, _ ink: UInt32, _ glass: UInt32, _ a: Double = 1) -> Color {
         switch theme { case .big: Color(big, a); case .fight: Color(fight, a); case .eye: Color(eye, a); case .ink: Color(ink, a); case .glass: Color(glass, a) }
     }
@@ -63,7 +66,7 @@ enum Look {
     }
 }
 extension View {
-    func type(_ s: CGFloat, _ w: CGFloat = 500, _ c: Color = Look.ink) -> some View { font(Look.font(s, w)).foregroundStyle(c) }
+    func type(_ s: CGFloat, _ w: CGFloat = 500, _ c: Color = Look.ink) -> some View { font(Look.font(s, w)).foregroundStyle(c).padding(.vertical, Look.theme == .ink ? 1.5 : 0) }   // Hiragino sits tight; give it air
 }
 
 // MARK: The parts every theme makes its own way
@@ -146,7 +149,7 @@ struct Tick: View {
         ZStack {
             switch Look.theme {
             case .big: Circle().fill(.white).overlay(Circle().strokeBorder(hot ? Look.ember : Look.ink.opacity(0.55), lineWidth: 2.4)); if done { Circle().fill(Look.cyan).padding(4) }
-            case .fight: Rectangle().fill(hot ? Look.ember : .clear).overlay(Rectangle().strokeBorder(hot ? Look.ember : Look.ink, lineWidth: 2.4)); if done { Path { p in p.move(to: .init(x: 3, y: 3)); p.addLine(to: .init(x: 14, y: 14)); p.move(to: .init(x: 14, y: 3)); p.addLine(to: .init(x: 3, y: 14)) }.stroke(Look.ink, lineWidth: 3) }
+            case .fight: Rectangle().strokeBorder(hot ? Look.ember : Look.ink, lineWidth: hot ? 4 : 2.4); if done { Path { p in p.move(to: .init(x: 3, y: 3)); p.addLine(to: .init(x: 14, y: 14)); p.move(to: .init(x: 14, y: 3)); p.addLine(to: .init(x: 3, y: 14)) }.stroke(Look.ink, lineWidth: 3) }
             case .eye: Circle().fill(.black.opacity(0.55)).overlay(Circle().strokeBorder(Color(0xC79A58), lineWidth: 1.6)); Circle().fill(done ? Look.cyan : hot ? Look.ember : Look.ink.opacity(0.14)).padding(4.5).shadow(color: done ? Look.cyan : hot ? Look.ember : .clear, radius: 4)
             case .ink: Circle().trim(from: 0.06, to: 0.95).stroke(edge, style: .init(lineWidth: hot ? 2.4 : 1.7, lineCap: .round)).rotationEffect(.degrees(-70)).padding(1); if done { RoundedRectangle(cornerRadius: 2).fill(Look.ember).padding(3.5).rotationEffect(.degrees(-6)) }
             case .glass: Circle().strokeBorder(edge, lineWidth: 1.2); if done { Circle().fill(Look.cyan).padding(3.5) }
@@ -196,31 +199,39 @@ struct Tabs: View {
     }
 }
 
-// MARK: What each world is made of. Drawn once at a fixed size, then cut to shape.
+// MARK: What each world is made of
 
-struct Backdrop: View {
-    var phone = false
+extension Look {
+    /// The panel's colour from top to bottom. Stretches with the panel.
+    static var wall: [(Color, CGFloat)] {
+        switch theme {
+        case .big: [(Color(0xC6EAFF), 0), (Color(0x9AD2FB), 1)]
+        case .fight: [(Color(0xFFD63A), 0), (Color(0xFFC02E), 0.35), (Color(0xFF9A3D), 0.8), (Color(0xFF8350), 1)]
+        case .eye: [(Color(0x5E211F), 0), (Color(0x3E1215), 0.5), (Color(0x2B0B10), 1)]
+        case .ink: [(Color(0xD8E4DE), 0), (Color(0xCCDBD3), 1)]
+        case .glass: [(Color(0x0A1A21), 0), (Color(0x07131A), 1)]
+        }
+    }
+    static var radius: CGFloat { switch theme { case .big: 54; case .fight: 5; case .eye: 24; case .ink: 12; case .glass: 42 } }
+}
+/// The grain on top of that colour: foam, dry ink, bakelite, paper. Drawn once at full size, then cut to shape.
+struct Texture: View {
     var body: some View {
-        switch Look.theme {
-        case .big: ZStack {
-            LinearGradient(colors: [Color(0xBDE6FF), Color(0x93CEFA)], startPoint: .top, endPoint: .bottom)
-            Canvas { c, s in // moulded foam: soft pits, not a pattern you'd notice
-                var g = Lcg(7); for _ in 0..<Int(s.width * s.height / 260) { let r = CGFloat.random(in: 0.5...1.3, using: &g), x = CGFloat.random(in: 0...s.width, using: &g), y = CGFloat.random(in: 0...s.height, using: &g); c.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)), with: .color(Bool.random(using: &g) ? .white.opacity(0.35) : Color(0x2A6CA8, 0.16))) } } }
-        case .fight: ZStack {
-            LinearGradient(stops: [.init(color: Color(0xFFD63A), location: 0), .init(color: Color(0xFFC02E), location: 0.35), .init(color: Color(0xFF9A3D), location: 0.75), .init(color: Color(0xFF7F4F), location: 1)], startPoint: .top, endPoint: .bottom)
-            Canvas { c, s in // the roller's dry patches and paper flecks of a letterpress poster
-                var g = Lcg(21); for _ in 0..<Int(s.width * s.height / 190) { let w = CGFloat.random(in: 0.4...1.6, using: &g), x = CGFloat.random(in: 0...s.width, using: &g), y = CGFloat.random(in: 0...s.height, using: &g); c.fill(Path(CGRect(x: x, y: y, width: w, height: w * .random(in: 0.5...2.4, using: &g))), with: .color(.white.opacity(.random(in: 0.12...0.4, using: &g)))) } } }
-        case .eye: ZStack {
-            LinearGradient(colors: [Color(0x5A1F1E), Color(0x3E1215), Color(0x2B0B10)], startPoint: .top, endPoint: .bottom)
-            Canvas { c, s in // mottled bakelite
-                var g = Lcg(5); for _ in 0..<Int(s.width * s.height / 700) { let w = CGFloat.random(in: 8...46, using: &g), x = CGFloat.random(in: -20...s.width, using: &g), y = CGFloat.random(in: -20...s.height, using: &g); var p = Path(); p.move(to: .init(x: x, y: y)); p.addCurve(to: .init(x: x + w, y: y + w * 0.35), control1: .init(x: x + w * 0.3, y: y - w * 0.3), control2: .init(x: x + w * 0.6, y: y + w * 0.6)); c.stroke(p, with: .color(Bool.random(using: &g) ? Color(0xB5553C, 0.10) : Color(0x120305, 0.16)), lineWidth: .random(in: 1...3.5, using: &g)) }
+        Canvas { c, s in
+            let area = s.width * s.height
+            func at(_ g: inout Lcg) -> CGPoint { .init(x: .random(in: -20...s.width, using: &g), y: .random(in: -20...s.height, using: &g)) }
+            switch Look.theme {
+            case .big:   // moulded foam: soft pits, not a pattern you'd notice
+                var g = Lcg(7); for _ in 0..<Int(area / 260) { let r = CGFloat.random(in: 0.5...1.3, using: &g), p = at(&g); c.fill(Path(ellipseIn: CGRect(x: p.x, y: p.y, width: r, height: r)), with: .color(Bool.random(using: &g) ? .white.opacity(0.35) : Color(0x2A6CA8, 0.16))) }
+            case .fight:   // the roller's dry patches and paper flecks of a letterpress poster
+                var g = Lcg(21); for _ in 0..<Int(area / 190) { let w = CGFloat.random(in: 0.4...1.6, using: &g), p = at(&g); c.fill(Path(CGRect(x: p.x, y: p.y, width: w, height: w * .random(in: 0.5...2.4, using: &g))), with: .color(.white.opacity(.random(in: 0.12...0.4, using: &g)))) }
+            case .eye:   // mottled bakelite, polished along the top
+                var g = Lcg(5); c.drawLayer { b in b.addFilter(.blur(radius: 13)); for _ in 0..<Int(area / 3600) { let w = CGFloat.random(in: 30...120, using: &g), o = at(&g); b.fill(Path(ellipseIn: CGRect(x: o.x, y: o.y, width: w, height: w * .random(in: 0.25...0.6, using: &g))), with: .color(Bool.random(using: &g) ? Color(0xC0543A, 0.20) : Color(0x0E0204, 0.30))) } }
+                c.fill(Path(CGRect(x: 0, y: 0, width: s.width, height: 120)), with: .linearGradient(Gradient(colors: [.white.opacity(0.12), .clear]), startPoint: .zero, endPoint: .init(x: 0, y: 120)))
+            case .ink:   // long fibres in the paper
+                var g = Lcg(11); for _ in 0..<Int(area / 1500) { let l = CGFloat.random(in: 5...18, using: &g), a = CGFloat.random(in: 0...(.pi), using: &g), o = at(&g); var p = Path(); p.move(to: o); p.addQuadCurve(to: .init(x: o.x + cos(a) * l, y: o.y + sin(a) * l), control: .init(x: o.x + cos(a + 0.18) * l * 0.5, y: o.y + sin(a + 0.18) * l * 0.5)); c.stroke(p, with: .color(Bool.random(using: &g) ? .white.opacity(0.42) : Color(0x4A6B5E, 0.13)), lineWidth: 0.7) }
+            case .glass: break
             }
-            LinearGradient(colors: [.white.opacity(0.13), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.25)) }
-        case .ink: ZStack {
-            Color(0xD3E0D9)
-            Canvas { c, s in // long fibres in the paper, and one old wash of ink
-                var g = Lcg(11); for _ in 0..<Int(s.width * s.height / 900) { let l = CGFloat.random(in: 8...40, using: &g), a = CGFloat.random(in: 0...(.pi), using: &g), x = CGFloat.random(in: 0...s.width, using: &g), y = CGFloat.random(in: 0...s.height, using: &g); var p = Path(); p.move(to: .init(x: x, y: y)); p.addQuadCurve(to: .init(x: x + cos(a) * l, y: y + sin(a) * l), control: .init(x: x + cos(a + 0.5) * l * 0.5, y: y + sin(a + 0.5) * l * 0.5)); c.stroke(p, with: .color(Bool.random(using: &g) ? .white.opacity(0.4) : Color(0x4A6B5E, 0.14)), lineWidth: 0.6) } } }
-        case .glass: LinearGradient(colors: [Color(0x0A1A21), Color(0x07131A)], startPoint: .top, endPoint: .bottom)
         }
     }
 }

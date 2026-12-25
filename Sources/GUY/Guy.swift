@@ -54,6 +54,8 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var pushy: Pushy { get { Pushy(rawValue: d.object(forKey: "pushy") as? Int ?? 1) ?? .rare } set { d.set(newValue.rawValue, forKey: "pushy"); objectWillChange.send() } }
     var wakeOn: Bool { get { set("wake") ?? false } set { d.set(newValue, forKey: "wake"); objectWillChange.send(); if !out { ears.rest(wake: newValue) } } }
     var phrase: String { get { d.string(forKey: "phrase") ?? "Hey GUY" } set { let t = newValue.trimmingCharacters(in: .whitespaces); d.set(t.isEmpty ? nil : t, forKey: "phrase"); ears.phrase = phrase; objectWillChange.send() } }
+    var theme: Theme { get { Look.theme } set { guard newValue != Look.theme else { return }; Look.theme = newValue; d.set(newValue.rawValue, forKey: "theme"); objectWillChange.send(); onTheme() } }
+    var onTheme: () -> Void = {}
     var speak: Bool { get { set("speak") ?? true } set { d.set(newValue, forKey: "speak"); objectWillChange.send(); if !newValue { voice.stop() } } }
     var brainID: String { get { d.string(forKey: "brain") ?? "" } set { d.set(newValue, forKey: "brain"); objectWillChange.send() } }
     var watchApps: Bool { get { set("watchApps") ?? true } set { d.set(newValue, forKey: "watchApps"); objectWillChange.send() } }

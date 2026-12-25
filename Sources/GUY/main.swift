@@ -5,6 +5,9 @@ import SwiftUI
 
 final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
 
+/// Redraws everything from scratch when the look changes.
+struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: Content) -> some View { content.id(guy.theme).environment(\.colorScheme, Look.theme.light ? .light : .dark) } }
+
 @MainActor final class App: NSObject, NSApplicationDelegate {
     var guy: Guy!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
     var testDir: String?, drive: Drive?
@@ -23,6 +26,7 @@ final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMous
             for (w, g) in [(s.notch!, s.notchGlass!), (s.widget!, s.widgetGlass!)] where w.isVisible { let i = s.inside(w, g); if NSEvent.pressedMouseButtons == 0, w.ignoresMouseEvents == i { w.ignoresMouseEvents = !i } } } }
         RunLoop.main.add(t, forMode: .common); watch = t
         dragged = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in self?.drag(e) ?? e }
+        guy.onTheme = { [weak self] in self?.dress() }; dress()
         if let t = testDir { drive = Drive(self, t); drive?.watch() }
         guy.begin()
     }
@@ -45,7 +49,7 @@ final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMous
         notch.onEscape = { [weak self] in self?.guy.dismiss() }
         let root = NSView(frame: NSRect(x: 0, y: 0, width: nW, height: nH)); root.wantsLayer = true
         notchGlass = GlassView(frame: root.bounds, rest: r, docked: true, fullWidth: 684); root.addSubview(notchGlass)
-        let h = HostView(rootView: NotchView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.notchBody = max(190, min(700, v)); if s.guy.out { s.notchGlass.set(open: true, height: s.notchBody) } }).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
+        let h = HostView(rootView: NotchView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.notchBody = max(190, min(700, v)); if s.guy.out { s.notchGlass.set(open: true, height: s.notchBody) } }).modifier(Dressed(guy: guy)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
         h.frame = root.bounds; h.sizingOptions = []; h.safeAreaRegions = []; root.addSubview(h); notch.contentView = root
         notchGlass.onSettle = { [weak self] open in if !open { self?.notch.orderOut(nil) } }
         placeNotch()
@@ -68,7 +72,7 @@ final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMous
         let root = NSView(frame: NSRect(x: 0, y: 0, width: wW, height: wH)); root.wantsLayer = true
         let x = (wW - WidgetView.width) / 2, box = GlassView.Box(l: x, r: x + WidgetView.width, t: 20, b: 320)
         widgetGlass = GlassView(frame: root.bounds, rest: box, docked: false, fullWidth: WidgetView.width); widgetGlass.alive = false; root.addSubview(widgetGlass)
-        let h = HostView(rootView: WidgetView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.widgetGlass.set(open: true, height: min(s.wH - 30, v)) }).padding(.top, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
+        let h = HostView(rootView: WidgetView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.widgetGlass.set(open: true, height: min(s.wH - 30, v)) }).modifier(Dressed(guy: guy)).padding(.top, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
         h.frame = root.bounds; h.sizingOptions = []; h.safeAreaRegions = []; root.addSubview(h); widget.contentView = root
         placeWidget(); widgetLevel(); widget.orderFrontRegardless()
     }
@@ -90,6 +94,13 @@ final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMous
         return e
     }
 
+    /// Changes clothes, live.
+    private func dress() {
+        let a = NSAppearance(named: Look.theme.light ? .aqua : .darkAqua); notch.appearance = a; widget.appearance = a
+        notchGlass.dress(); widgetGlass.dress()
+    }
+    @objc func pickTheme(_ i: NSMenuItem) { if let t = (i.representedObject as? String).flatMap(Theme.init) { guy.theme = t } }
+
     // MARK: For test runs
     func where_() -> String { "notch window \(notch.isVisible ? "up" : "away") at \(notch.frame), level \(notch.level.rawValue); widget \(widget.isVisible ? "up" : "away") at \(widget.frame), level \(widget.level.rawValue)" }
     func shoot(_ p: String) { for (w, n) in [(notch!, "notch"), (widget!, "widget")] where w.isVisible { Snapshots.shot(w.contentView!, "\(p)-\(n).png") } }
@@ -104,7 +115,7 @@ final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMous
         NSApp.mainMenu = m
         let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); s.button?.image = NSImage(systemSymbolName: "circle.hexagongrid.circle", accessibilityDescription: "GUY"); let sm = NSMenu(); sm.delegate = self; s.menu = sm; menu = s
     }
-    @objc func settings() { Win.show("settings", "GUY settings", SettingsView(guy: guy)) }
+    @objc func settings() { if guy.out { guy.dismiss() }; Win.show("settings", "GUY settings", SettingsView(guy: guy)) }
     @objc func call() { guy.summon() }
     @objc func flipTop() { onTop.toggle(); widgetLevel(); widget.orderFrontRegardless() }
     @objc func flipWidget() { widget.isVisible ? widget.orderOut(nil) : widget.orderFrontRegardless() }
@@ -113,6 +124,8 @@ extension App: NSMenuDelegate {
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         for (t, a, on) in [("Talk to GUY  \(guy.keyLabel)", #selector(call), false), ("Show the widget", #selector(flipWidget), widget.isVisible), ("Keep the widget on top", #selector(flipTop), onTop), ("Settings…", #selector(settings), false)] { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off }
+        let l = NSMenuItem(title: "Look", action: nil, keyEquivalent: ""), lm = NSMenu(); l.submenu = lm; m.insertItem(l, at: 3)
+        for t in Theme.allCases { let i = lm.addItem(withTitle: t.title, action: #selector(pickTheme), keyEquivalent: ""); i.target = self; i.representedObject = t.rawValue; i.state = Look.theme == t ? .on : .off }
         m.addItem(.separator()); m.addItem(withTitle: "Quit GUY", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 }

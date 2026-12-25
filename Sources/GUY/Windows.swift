@@ -43,6 +43,7 @@ struct SettingsView: View {
     @State private var gid = ""; @State private var gsec = ""; @State private var msg: String?; @State private var busy = false; @State private var phrase = ""; @State private var catching = false; @State private var monitor: Any?; @State private var facts: [String] = []
     var body: some View {
         Form {
+            Section("Look") { ThemePicker(guy: guy) }
             Section("Calling him") {
                 LabeledContent("Hotkey") { Button(catching ? "Press the keys" : guy.keyLabel) { catchKey() } }
                 if guy.keyTaken { Text("Another app already uses that combination. Pick a different one.").foregroundStyle(.orange) }

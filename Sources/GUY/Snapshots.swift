@@ -5,11 +5,15 @@ import SwiftUI
 /// Pictures of the real screens, drawn off screen. The example data lives in a throwaway database in memory
 /// and is labelled in each file name. It never touches the owner's own.
 @MainActor enum Snapshots {
-    static func run(to dir: String) {
+    static func run(to root: String) {
+        let only = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "")   // -theme fight draws just that one
+        for t in Theme.allCases where only == nil || t == only { Look.theme = t; one(root + "/" + t.rawValue) }
+    }
+    private static func one(_ dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let sheet = NSImage(size: NSSize(width: 1500, height: 300), flipped: false) { r in
-            NSGradient(colors: [NSColor(white: 0.10, alpha: 1), NSColor(srgbRed: 0.12, green: 0.24, blue: 0.27, alpha: 1)])!.draw(in: r, angle: 60)
-            for (n, m) in Mood.allCases.enumerated() { OrbRenderer.still(m, px: 600, time: 4.2 + Float(n) * 3, level: m == .listening ? 0.5 : m == .speaking ? 0.8 : m == .pushing ? 0.45 : 0, gaze: [0.4, -0.3])?.draw(in: NSRect(x: n * 300, y: 0, width: 300, height: 300)) }
+            NSGradient(colors: Look.wall.map { NSColor($0.0) })!.draw(in: r, angle: -90)
+            for (n, m) in Mood.allCases.enumerated() { OrbRenderer.still(m, px: 600, time: 4.2 + Float(n) * 3, level: m == .listening ? 0.5 : m == .speaking ? 0.8 : m == .pushing ? 0.45 : 0, gaze: [0.4, -0.3]).map { NSImage(cgImage: $0, size: NSSize(width: 300, height: 300)).draw(in: NSRect(x: n * 300, y: 0, width: 300, height: 300)) } }
             return true
         }
         save(sheet, dir + "/orb-moods.png")
@@ -42,7 +46,7 @@ import SwiftUI
             let b = NSRect(x: k * 0.098, y: k * 0.098, width: k * 0.804, height: k * 0.804), p = NSBezierPath(roundedRect: b, xRadius: k * 0.18, yRadius: k * 0.18)
             NSGradient(colors: [NSColor(srgbRed: 0.02, green: 0.05, blue: 0.07, alpha: 1), NSColor(srgbRed: 0.10, green: 0.21, blue: 0.24, alpha: 1)])!.draw(in: p, angle: 70)
             NSColor(white: 0.95, alpha: 0.5).setStroke(); p.lineWidth = max(0.5, k * 0.006); p.stroke()
-            OrbRenderer.still(.idle, px: 1024, time: 4.2, level: 0.35, gaze: [0.3, -0.2])?.draw(in: b.insetBy(dx: k * 0.01, dy: k * 0.01))
+            OrbRenderer.still(.idle, px: 1024, time: 4.2, level: 0.35, gaze: [0.3, -0.2]).map { NSImage(cgImage: $0, size: b.size).draw(in: b.insetBy(dx: k * 0.01, dy: k * 0.01)) }
             NSGraphicsContext.restoreGraphicsState()
             if let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: "\(dir)/icon_\(n).png")) }
         }
@@ -50,9 +54,9 @@ import SwiftUI
     static func save(_ i: NSImage, _ p: String) { if let t = i.tiffRepresentation, let r = NSBitmapImageRep(data: t), let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: p)) } }
     /// A real, never-shown window, so text fields and menus draw as they do in the app.
     private static func render(_ v: some View, _ p: String) {
-        let h = NSHostingView(rootView: v.environment(\.still, true).environment(\.colorScheme, .dark).fixedSize())
+        let h = NSHostingView(rootView: v.environment(\.still, true).environment(\.colorScheme, Look.theme.light ? .light : .dark).fixedSize())
         h.frame = NSRect(origin: .zero, size: h.fittingSize)
-        let w = NSWindow(contentRect: h.frame, styleMask: .borderless, backing: .buffered, defer: false); w.appearance = NSAppearance(named: .darkAqua); w.contentView = h
+        let w = NSWindow(contentRect: h.frame, styleMask: .borderless, backing: .buffered, defer: false); w.appearance = NSAppearance(named: Look.theme.light ? .aqua : .darkAqua); w.contentView = h
         RunLoop.main.run(until: Date().addingTimeInterval(0.25)); h.frame = NSRect(origin: .zero, size: h.fittingSize); h.layoutSubtreeIfNeeded(); shot(h, p)
     }
     static func shot(_ v: NSView, _ p: String) {
@@ -60,8 +64,11 @@ import SwiftUI
         r.size = v.bounds.size; v.cacheDisplay(in: v.bounds, to: r); if let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: p)) }
     }
     static var wall: LinearGradient { LinearGradient(colors: [Color(0x8A6A54), Color(0x41605C), Color(0x1E3440)], startPoint: .topLeading, endPoint: .bottomTrailing) }
-    /// Stands in for the glass, which only the window server can draw.
-    static func pane(_ s: some InsettableShape) -> some View { s.fill(Color(0x08161D, 0.74)).overlay(s.strokeBorder(Look.ink.opacity(0.78), lineWidth: 1.3)).overlay(s.inset(by: 7).strokeBorder(Look.ink.opacity(0.2), lineWidth: 0.9)) }
-    static func widget(_ g: Guy, _ p: String) { render(WidgetView(guy: g).background(pane(RoundedRectangle(cornerRadius: 34, style: .continuous))).padding(24).background(wall), p) }
-    static func notch(_ g: Guy, _ p: String) { render(NotchView(guy: g).background(pane(UnevenRoundedRectangle(bottomLeadingRadius: 42, bottomTrailingRadius: 42))).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) }.padding([.horizontal, .bottom], 28).background(wall), p) }
+    /// Stands in for the panel, which is made of native layers. Real shape, edge and movement only exist in the app.
+    @ViewBuilder static func pane(_ s: some InsettableShape) -> some View {
+        if Look.theme == .glass { s.fill(Color(0x08161D, 0.74)).overlay(s.strokeBorder(Look.ink.opacity(0.78), lineWidth: 1.3)).overlay(s.inset(by: 7).strokeBorder(Look.ink.opacity(0.2), lineWidth: 0.9)) }
+        else { s.fill(LinearGradient(stops: Look.wall.map { .init(color: $0.0, location: $0.1) }, startPoint: .top, endPoint: .bottom)).overlay(Texture().clipShape(s)) }
+    }
+    static func widget(_ g: Guy, _ p: String) { render(WidgetView(guy: g).background(pane(RoundedRectangle(cornerRadius: Look.radius * 0.81, style: .continuous))).padding(24).background(wall), p) }
+    static func notch(_ g: Guy, _ p: String) { render(NotchView(guy: g).background(pane(UnevenRoundedRectangle(bottomLeadingRadius: Look.radius, bottomTrailingRadius: Look.radius))).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) }.padding([.horizontal, .bottom], 28).background(wall), p) }
 }

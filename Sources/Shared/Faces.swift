@@ -156,7 +156,7 @@ enum Faces {
         float n = fbm(float2(cos(a), sin(a)) * 1.5 + float2(t * .11, -t * .07)) - .47;
         float R = .50 + .012 * sin(t * 1.5) + n * .17 + m.x * .035;
         R += m.z * (lev * .13 * sin(a * 5. + t * 5.) * .6 + lev * .10) + m.x * lev * .07 * sin(a * 9. - t * 8.);
-        float sp = n2(float2(a * 3.4 + 40., floor(t * 1.4) * 3.)); float spike = pow(max(0., n2(float2(a * 5.2 + 20., 3. + floor(t * 3.) * .37))), 5.); R += m.w * (spike * .62 + .03 * sp);
+        float2 rim = float2(cos(a), sin(a)); float sp = n2(rim * 3.4 + 40.); float beat = floor(t * 2.2) * 1.7; float spike = pow(max(0., n2(rim * 4.6 + float2(20. + beat, 9. - beat))), 5.); R += m.w * (spike * .62 + .03 * sp);
         float d = r - R;
         for (int i = 0; i < 5; i++) { float fi = float(i), w = t * (.22 + .06 * fi) * (1. + m.y * 5.) + fi * 1.9; float rad = mix(.66 + .09 * sin(t * .5 + fi * 2.), .56 + .05 * fi, m.y); float2 c = float2(cos(w), sin(w * mix(.9, 1., m.y))) * rad; d = smin(d, length(p - c) - (.035 + .022 * n2(float2(fi * 7., t * .3))) * (1. + m.y * .5), .13); }
         return d;

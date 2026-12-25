@@ -30,6 +30,7 @@ import GuyCore
         let a = p.count > 1 ? p[1] : ""; log("> \(l)")
         switch c {
         case "key": g.hotkeyPressed()
+        case "look": if let t = Theme(rawValue: a) { g.theme = t; UserDefaults.standard.removeObject(forKey: "theme") }   // the same switch the picker makes, without keeping it
         case "overhear": if g.out { g.listen(); g.overhear(); g.take(a) } // as if the microphone caught it after a reply
         case "say": if !g.out { g.summon() }; g.take(a)
         case "hear": do { try g.ears.hear(URL(fileURLWithPath: a)) } catch { log("can't play that: \(error)") }

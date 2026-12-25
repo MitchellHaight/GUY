@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import GuyCore
 import SwiftUI
 
@@ -15,14 +17,7 @@ struct WidgetView: View {
                 Spacer()
                 Button { guy.openSettings() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .light)).foregroundStyle(Look.soft).frame(width: 32, height: 32).contentShape(Rectangle()) }.buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
             }
-            HStack(spacing: 0) {
-                ForEach(WidgetMode.allCases, id: \.self) { m in
-                    Button { withAnimation(.easeOut(duration: 0.18)) { guy.mode = m } } label: {
-                        VStack(spacing: 5) { Text(m.title).type(14, guy.mode == m ? 650 : 500, guy.mode == m ? Look.ink : Look.soft)
-                            Rectangle().fill(guy.mode == m ? Look.cyan : .clear).frame(height: 1.4).shadow(color: Look.cyan.opacity(guy.mode == m ? 0.9 : 0), radius: 4) }.frame(maxWidth: .infinity).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(guy.mode == m ? .isSelected : [])
-                }
-            }.background(alignment: .bottom) { Rectangle().fill(Look.line).frame(height: 0.8) }
+            Tabs(mode: $guy.mode)
             Group {
                 switch guy.mode { case .now: NowPane(guy: guy); case .tasks: TasksPane(guy: guy); case .day: DayPane(guy: guy); case .fitness: FitnessPane(guy: guy); case .income: IncomePane(guy: guy) }
             }.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.09)), removal: .opacity.animation(.easeOut(duration: 0.08))))
@@ -118,7 +113,7 @@ struct FitnessPane: View {
             else {
                 if all.isEmpty { Empty(title: "No workouts yet.", hint: "Log one here, or tell me: \u{201C}I ran 5k in 26 minutes.\u{201D}") }
                 else {
-                    HStack(alignment: .firstTextBaseline, spacing: 22) { stat("\(mine.count)", mine.count == 1 ? "workout" : "workouts"); stat(Say.minutes(mine.reduce(0) { $0 + $1.minutes }), "moving"); if dist > 0 { stat(Say.distance(dist, metric: guy.metric), "covered") }; Spacer(); Text("this week").type(13, 500, Look.faint) }
+                    HStack(alignment: .firstTextBaseline, spacing: 16) { stat("\(mine.count)", mine.count == 1 ? "workout" : "workouts"); stat(Say.minutes(mine.reduce(0) { $0 + $1.minutes }), "moving"); if dist > 0 { stat(Say.distance(dist, metric: guy.metric), "covered") }; Spacer(); Text("this week").type(13, 500, Look.faint) }
                     Columns(bars: (0..<8).reversed().map { i in let a = week.adding(-7 * i), m = all.filter { $0.start >= a.start() && $0.start < a.adding(7).start() }.reduce(0) { $0 + $1.minutes }; return .init(id: i == 0 ? "Now" : "\(a.m)/\(a.d)", value: m, words: m == 0 ? "nothing" : Say.minutes(m)) })
                     Hair()
                     Tall(max: 210) { VStack(alignment: .leading, spacing: 9) { ForEach(all) { row($0) } } }
@@ -127,12 +122,12 @@ struct FitnessPane: View {
             }
         }
     }
-    func stat(_ v: String, _ l: String) -> some View { VStack(alignment: .leading, spacing: 0) { Text(v).type(24, 260); Text(l).type(12.5, 500, Look.faint) } }
+    func stat(_ v: String, _ l: String) -> some View { VStack(alignment: .leading, spacing: 0) { Text(v).type(24, 260).lineLimit(1).fixedSize(); Text(l).type(12.5, 500, Look.faint).lineLimit(1).fixedSize() } }
     func row(_ w: Workout) -> some View {
         let more = [Say.minutes(w.minutes), w.meters.map { Say.distance($0, metric: guy.metric) }, w.isRun ? w.meters.flatMap { Say.pace(minutes: w.minutes, meters: $0, metric: guy.metric) } : nil, w.sets.isEmpty ? nil : "\(w.sets.count) sets, \(Int((w.volumeKg * (guy.metric ? 1 : 2.20462)).rounded())) \(guy.metric ? "kg" : "lb") lifted", w.effort.map { "effort \($0) of 10" }].compactMap { $0 }.joined(separator: ", ")
         return HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 1) { Text("\(w.kind), \(Say.day(Day(w.start), today: guy.today)) at \(Say.time(w.start))").type(15); Text(more).type(13, 500, Look.soft).fixedSize(horizontal: false, vertical: true); if !w.feel.isEmpty { Text(w.feel).type(13, 500, Look.faint).fixedSize(horizontal: false, vertical: true) } }
-            Spacer(); Menu { Button("Delete", role: .destructive) { try? guy.store.deleteWorkout(w.id) } } label: { Text("Edit").type(13, 550, Look.faint) }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            Spacer(); Menu { Button("Delete", role: .destructive) { try? guy.store.deleteWorkout(w.id) } } label: { Text("Edit").type(13, 600, Look.faint).contentShape(Rectangle()) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         }
     }
 }
@@ -184,7 +179,7 @@ struct IncomePane: View {
                 } else { Text("Adding it up.").type(15, 500, Look.soft) }
                 if past.contains(where: { $0.value > 0 }) { Columns(bars: past, height: 74) }
                 HStack(spacing: 14) { if biz.contains(where: { $0.source == "typed" }) { Button("Log money in") { logging = true }.buttonStyle(GlassButton()) }; Button("Add a business") { adding = true }.buttonStyle(WordButton())
-                    Spacer(); Menu { ForEach(biz) { b in Button("Remove \(b.name)") { try? guy.store.archiveBusiness(b.id); guy.workOutIncome(month) } } } label: { Text("Edit").type(13, 550, Look.faint) }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize() }
+                    Spacer(); Menu { ForEach(biz) { b in Button("Remove \(b.name)") { try? guy.store.archiveBusiness(b.id); guy.workOutIncome(month) } } } label: { Text("Edit").type(13, 600, Look.faint).contentShape(Rectangle()) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize() }
             }
         }.task(id: guy.version) {
             // The months we've agreed on, in the owner's main currency.
