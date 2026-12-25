@@ -3,7 +3,7 @@ import Foundation
 /// Things GUY can answer straight from the owner's data, with no model and no wait.
 public enum Intent: Equatable {
     case next, agenda(Day), tasks, avoiding, income(String), show(String), yes, no, dismiss
-    case undo, dump, plan, wrap, goals, bills, mail, listenIn(Bool), whatSaid, memory, explain, more, follow(Bool), handsFree(Bool)
+    case undo, dump, plan, wrap, goals, bills, mail, listenIn(Bool), whatSaid, memory, explain, more, follow(Bool), handsFree(Bool), full(Bool)
     case addTask(String, Day?, Date?), finished(Int), logHour(Int, String), run(meters: Double, minutes: Double)
 }
 
@@ -55,7 +55,8 @@ public enum Quick {
 
     public static func parse(_ raw: String, open: [TaskItem], now: Date = Date()) -> Intent? {
         let today = Day(now)
-        let s = raw.replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: CharacterSet(charactersIn: " .!?,").union(.whitespacesAndNewlines))
+        var s = raw.replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: CharacterSet(charactersIn: " .!?,").union(.whitespacesAndNewlines))
+        if let r = s.range(of: #"^(?:(?:hey|okay|ok|yo) )?guy,? +(?=\S)"#, options: [.regularExpression, .caseInsensitive]) { s.removeSubrange(r) }   // "GUY, expand"
         let q = s.lowercased()
         if m(q, #"^(yes|yeah|yep|yup|correct|right|that's right|sounds right|confirm|confirmed|do it|sure|ok|okay)( please| that's right| that's correct)?$"#) != nil { return .yes }
         if m(q, #"^(no|nope|nah|wrong|not right|that's wrong)$"#) != nil { return .no }
@@ -70,6 +71,8 @@ public enum Quick {
         if m(q, #"^(?:listen (?:in|along)(?: (?:to|on) (?:this|the|my) (?:video|call|meeting|lecture|podcast))?|listen to (?:this|the|my) (?:video|call|meeting|lecture|podcast)|follow (?:this|the|my) (?:video|call|meeting|lecture|podcast))$"#) != nil { return .listenIn(true) }
         if m(q, #"^(?:stop listening(?: (?:in|along|to (?:this|the) (?:video|call|meeting|lecture|podcast)))?)$"#) != nil { return .listenIn(false) }
         if m(q, #"^(?:(?:wait,? )?what did (?:they|he|she) (?:just )?say|what was that|what(?:'s| is) (?:he|she|they)(?:'re)? (?:talking about|on about|saying)|catch me up|what did i (?:just )?miss)$"#) != nil { return .whatSaid }
+        if m(q, #"^(?:expand|expand (?:yourself|it|everything|the view|to (?:the )?full (?:view|screen))|(?:go |open |show (?:me )?)?(?:the |your )?(?:full|big) (?:view|screen)|open up|go (?:big|full))(?: please)?$"#) != nil { return .full(true) }
+        if m(q, #"^(?:collapse|collapse (?:yourself|it|everything|the view)|(?:go |back to )?(?:the )?(?:compact|small)(?: (?:view|mode))?|shrink(?: (?:yourself|down))?|(?:go )?back (?:to|into|in) the notch|close (?:the )?full (?:view|screen)|exit (?:the )?full (?:view|screen))(?: please)?$"#) != nil { return .full(false) }
         if m(q, #"^(?:what do you (?:remember|know)(?: about me)?|(?:show|show me|open) (?:your|my) memory)$"#) != nil { return .memory }
         if m(q, #"^(?:what(?:'s| is|s) (?:this|that)(?: (?:thing|on (?:my|the) screen|here|mean|error|chart))?|what (?:am i looking at|does (?:this|that|it) (?:mean|do|say))|explain (?:this|that|it|what i'm looking at|what this is|my screen|what's on my screen)(?: to me)?|help me understand (?:this|that))$"#) != nil { return .explain }
         if m(q, #"^(?:explain (?:things )?as i go|keep explaining|explain (?:everything|as we go))$"#) != nil { return .follow(true) }

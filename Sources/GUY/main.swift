@@ -12,10 +12,11 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
 struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Content) -> some View { content.padding(.top, guy.theme.wide ? 0 : 20) } }
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
-    var guy: Guy!, host: PhoneHost!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
+    var guy: Guy!, host: PhoneHost!, notch: FloatPanel!, widget: FloatPanel!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
+    let isle = Isle()
     var testDir: String?, drive: Drive?, errands: Errands?, services: Services?, arms: Hands?, look2 = HotKey(), over = Overhear(), rest: Timer?
     let nW: CGFloat = 780, nH: CGFloat = 760, wW: CGFloat = 460, wH: CGFloat = 850
-    private var notchBody: CGFloat = 220, grab: (NSPoint, NSPoint)?, held: (id: String, from: NSPoint, was: CGSize, rect: CGRect, moved: Bool)?
+    private var grab: (NSPoint, NSPoint)?, held: (id: String, from: NSPoint, was: CGSize, rect: CGRect, moved: Bool)?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         do { guy = Guy(store: try Store(path: try testDir.map { $0 + "/guy.db" } ?? Store.defaultPath())) }
@@ -23,11 +24,11 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
         host = PhoneHost(guy, test: testDir != nil)
         buildMenus(); buildNotch(); buildWidget()
         guy.openPanel = { [weak self] in self?.showNotch() }; guy.closePanel = { [weak self] in self?.hideNotch() }
-        guy.openSettings = { [weak self] in self?.settings() }; guy.pointerInside = { [weak self] in self?.inside(self!.notch, self!.notchGlass) ?? false }
+        guy.openSettings = { [weak self] in self?.settings() }; guy.pointerInside = { [weak self] in self.map { $0.isle.over($0.pointer) } ?? false }; guy.onFull = { [weak self] in self?.showFull($0) }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.placeNotch(); self?.placeWidget() } }
         // Clear parts of both windows let clicks through to whatever's underneath.
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { guard let s = self else { return }
-            for (w, g) in [(s.notch!, s.notchGlass!), (s.widget!, s.widgetGlass!)] where w.isVisible { let i = s.inside(w, g); if NSEvent.pressedMouseButtons == 0, w.ignoresMouseEvents == i { w.ignoresMouseEvents = !i } } } }
+            s.hover(); let i = s.inside(s.widget, s.widgetGlass); if s.widget.isVisible, NSEvent.pressedMouseButtons == 0, s.widget.ignoresMouseEvents == i { s.widget.ignoresMouseEvents = !i } } }
         RunLoop.main.add(t, forMode: .common); watch = t
         dragged = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in self?.drag(e) ?? e }
         let make = { [weak self] (s: Stage) in guard let s2 = self else { return }; s2.arms = Hands(s2.guy, s) }; make(testDir == nil ? RealStage() : FakeStage())
@@ -52,40 +53,50 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
 
     // MARK: The notch
     private func buildNotch() {
-        let p = Notch.place(), r = GlassView.Box(l: nW / 2 - p.rect.width / 2, r: nW / 2 + p.rect.width / 2, t: 0, b: p.rect.height)
         notch = panel(nW, nH); notch.isFloatingPanel = true
         notch.level = .init(NSWindow.Level.statusBar.rawValue + 1)   // one above Clatt, so he isn't hidden behind it
         notch.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         notch.onEscape = { [weak self] in self?.guy.dismiss() }
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: nW, height: nH)); root.wantsLayer = true
-        notchGlass = GlassView(frame: root.bounds, rest: r, docked: true, fullWidth: 684); root.addSubview(notchGlass)
-        let h = HostView(rootView: NotchView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.notchBody = max(190, min(700, v)); if s.guy.out { s.notchGlass.set(open: true, height: s.notchBody) } }).modifier(Dressed(guy: guy)).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top).modifier(Pieces(to: notchGlass)))
-        h.frame = root.bounds; h.sizingOptions = []; h.safeAreaRegions = []; root.addSubview(h); notch.contentView = root
-        notchGlass.onSettle = { [weak self] open in if !open { self?.notch.orderOut(nil) } }
-        placeNotch()
+        let h = HostView(rootView: Island(guy: guy, isle: isle).modifier(Dressed(guy: guy)).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top))
+        h.frame = NSRect(x: 0, y: 0, width: nW, height: nH); h.sizingOptions = []; h.safeAreaRegions = []; notch.contentView = h
+        placeNotch(); notch.orderFrontRegardless()
     }
     private func placeNotch() {
-        let p = Notch.place(); notch.setFrame(NSRect(x: p.rect.midX - nW / 2, y: p.screen.frame.maxY - nH, width: nW, height: nH), display: true)
-        notchGlass.rest = .init(l: nW / 2 - p.rect.width / 2, r: nW / 2 + p.rect.width / 2, t: 0, b: p.rect.height)
+        // No notch: a small tab in the middle of the menu bar instead.
+        let p = Notch.place(), real = p.screen.safeAreaInsets.top > 0; isle.notch = real ? p.rect.size : CGSize(width: 24, height: max(24, p.screen.frame.maxY - p.screen.visibleFrame.maxY))
+        notch.setFrame(NSRect(x: p.rect.midX - nW / 2, y: p.screen.frame.maxY - nH, width: nW, height: nH), display: true)
     }
-    private func showNotch() { if !notch.isVisible { placeNotch() }; notch.orderFrontRegardless(); notch.makeKey(); notchGlass.set(open: true, height: notchBody); }
-    private func hideNotch() { notchGlass.set(open: false)
-        // Asleep displays stop animating; make sure he still leaves.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in if let s = self, !s.guy.out, s.notch.isVisible { s.notchGlass.jump(); s.notch.orderOut(nil) } }
-        if notch.isKeyWindow { notch.resignKey() } }
+    /// The pointer, measured from the middle of the notch's top edge.
+    var pretend: CGPoint?   // test runs only
+    var pointer: CGPoint { if let p = pretend { return p }; let m = NSEvent.mouseLocation; return CGPoint(x: m.x - notch.frame.midX, y: notch.frame.maxY - m.y) }
+    private func hover() {
+        let p = pointer, down = NSEvent.pressedMouseButtons != 0, near = isle.over(p, margin: 12), sharing = near && Isle.shared
+        if guy.out { if isle.open { isle.shut() } }
+        else { isle.follow(p, allowed: guy.opensOnHover, sharing: sharing, busy: down || notch.isKeyWindow && notch.firstResponder is NSTextView) { [guy] in Facts(guy!).urgent ?? .now } }
+        let mine = guy.out || isle.open ? isle.over(p) : isle.ends(p, sharing: sharing)
+        if !down, notch.ignoresMouseEvents == mine { notch.ignoresMouseEvents = !mine }
+    }
+    private func showNotch() { isle.shut(); notch.orderFrontRegardless(); notch.makeKey() }
+    private func hideNotch() { isle.rest(); if notch.isKeyWindow { notch.resignKey() } }
 
-    // MARK: The desktop
+    // MARK: The full view
+    /// The floating pieces, over everything, until they're sent back to the notch.
+    private func showFull(_ on: Bool) {
+        isle.rest(); let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if on { placeWidget(); widget.alphaValue = still ? 1 : 0; widget.orderFrontRegardless() }
+        NSAnimationContext.runAnimationGroup { c in c.duration = still ? 0 : on ? 0.22 : 0.14; widget.animator().alphaValue = on ? 1 : 0 } completionHandler: { [weak self] in MainActor.assumeIsolated { if self?.guy.full == false { self?.widget.orderOut(nil) } } }
+    }
+
+    // MARK: The pieces
     private func buildWidget() {
-        widget = panel(wW, wH); widget.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]; widget.becomesKeyOnlyIfNeeded = true
+        widget = panel(wW, wH); widget.level = .floating; widget.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]; widget.becomesKeyOnlyIfNeeded = true
         let root = NSView(frame: NSRect(x: 0, y: 0, width: wW, height: wH)); root.wantsLayer = true
         let x = (wW - WidgetView.width) / 2, box = GlassView.Box(l: x, r: x + WidgetView.width, t: 20, b: 320)
         widgetGlass = GlassView(frame: root.bounds, rest: box, docked: false, fullWidth: WidgetView.width); root.addSubview(widgetGlass)
         let h = HostView(rootView: WidgetView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.widgetGlass.set(open: true, height: min(s.wH - 30, v)) }).modifier(Dressed(guy: guy)).modifier(Room(guy: guy)).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top).modifier(Pieces(to: widgetGlass)))
         h.frame = root.bounds; widgetGlass.autoresizingMask = [.width, .height]; h.autoresizingMask = [.width, .height]; h.sizingOptions = []; h.safeAreaRegions = []; root.addSubview(h); widget.contentView = root
-        placeWidget(); widgetLevel(); widget.orderFrontRegardless()
+        placeWidget()
     }
-    private var onTop: Bool { get { UserDefaults.standard.bool(forKey: "widgetOnTop") } set { UserDefaults.standard.set(newValue, forKey: "widgetOnTop") } }
-    private func widgetLevel() { widget.level = onTop ? .floating : .init(Int(CGWindowLevelForKey(.desktopIconWindow)) + 1) }
     private func placeWidget() {
         // Pieces sit round the edge of the screen, clear of the menu bar and the Dock.
         if Look.theme.wide { widget.setFrame((NSScreen.screens.first ?? NSScreen.main!).visibleFrame, display: true); return }
@@ -132,7 +143,7 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
 
     /// Changes clothes, live.
     private func dress() {
-        placeWidget(); notchGlass.dress(); widgetGlass.dress()
+        placeWidget(); widgetGlass.dress()
     }
     @objc func pickTheme(_ i: NSMenuItem) { if let t = (i.representedObject as? String).flatMap(Theme.init) { guy.theme = t } }
 
@@ -182,16 +193,15 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
     @objc func flipHands() { if !guy.out { guy.summon() }; guy.hands(!guy.wakeOn) }
     @objc func flipOver() { if !guy.out { guy.summon() }; guy.ears.stop(); listenIn(!over.on) }
     @objc func call() { guy.summon() }
-    @objc func flipTop() { onTop.toggle(); widgetLevel(); widget.orderFrontRegardless() }
-    @objc func flipWidget() { widget.isVisible ? widget.orderOut(nil) : widget.orderFrontRegardless() }
+    @objc func flipFull() { guy.full.toggle() }
 }
 extension App: NSMenuDelegate {
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
-        for (t, a, on) in [("Talk to GUY  \(guy.keyLabel)", #selector(call), false), ("What's this?  ⌥⇧E", #selector(explain), false), ("Hands-free", #selector(flipHands), guy.wakeOn), ("Listen in on what's playing", #selector(flipOver), over.on), ("Show the widget", #selector(flipWidget), widget.isVisible), ("Keep the widget on top", #selector(flipTop), onTop), ("Settings…", #selector(settings), false)] { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off }
-        let l = NSMenuItem(title: "Look", action: nil, keyEquivalent: ""), lm = NSMenu(); l.submenu = lm; m.insertItem(l, at: 6)
+        for (t, a, on) in [("Talk to GUY  \(guy.keyLabel)", #selector(call), false), ("What's this?  ⌥⇧E", #selector(explain), false), ("Hands-free", #selector(flipHands), guy.wakeOn), ("Listen in on what's playing", #selector(flipOver), over.on), ("Full view", #selector(flipFull), guy.full), ("Settings…", #selector(settings), false)] { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off }
+        let l = NSMenuItem(title: "Look", action: nil, keyEquivalent: ""), lm = NSMenu(); l.submenu = lm; m.insertItem(l, at: 5)
         for t in Theme.allCases { let i = lm.addItem(withTitle: t.title, action: #selector(pickTheme), keyEquivalent: ""); i.target = self; i.representedObject = t.rawValue; i.state = Look.theme == t ? .on : .off }
-        if Look.theme.wide, !moved.isEmpty { m.insertItem(withTitle: "Put the pieces back", action: #selector(tidy), keyEquivalent: "", at: 6).target = self }
+        if guy.full, Look.theme.wide, !moved.isEmpty { m.insertItem(withTitle: "Put the pieces back", action: #selector(tidy), keyEquivalent: "", at: 5).target = self }
         m.addItem(.separator()); m.addItem(withTitle: "Quit GUY", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 }

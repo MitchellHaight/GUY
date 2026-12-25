@@ -50,6 +50,7 @@ extension Guy {
         case .more: if seen != nil { more(t) } else { think(t) }
         case .handsFree(let on): hands(on)
         case .mail: mail(t)
+        case .full(let on): guard Device.mac else { say("That one's for the Mac."); return }; full = on; if on { quickDone() } else { dismiss() }
         case .listenIn(let on): listenIn(on)
         case .whatSaid:
             guard let w = overheard?() else { say(Device.mac ? "I wasn't listening. Say \u{201C}listen in\u{201D} while it's playing and I'll keep up." : "Only the Mac can do that one."); return }

@@ -19,7 +19,7 @@ import GuyCore
         seen = [g.$mood.removeDuplicates().sink { [weak self] in self?.log("mood \($0)") }, g.$out.removeDuplicates().sink { [weak self] in self?.log($0 ? "out of the notch" : "back in the notch") },
                 g.$heard.removeDuplicates().sink { [weak self] in if !$0.isEmpty { self?.log("heard: \($0)") } }, g.$reply.removeDuplicates().sink { [weak self] in if !$0.isEmpty { self?.log("reply: \($0)") } },
                 g.$problem.removeDuplicates().sink { [weak self] in if let p = $0 { self?.log("problem: \(p)") } }, g.$brains.sink { [weak self] in self?.log("brains: \($0.map(\.label))") }]
-        g.voice.onSound = { [weak self] in self?.log("first sound after \(String(format: "%.2f", $0)) s") }
+        g.voice.onSound = { [weak self] in self?.log("first sound after \(String(format: "%.2f", $0)) s, \(Voice.route)") }
     }
     private func got(_ d: Data) {
         buf += d
@@ -37,6 +37,12 @@ import GuyCore
         case "overhear": if g.out { g.listen(); g.overhear(); g.take(a) } // as if the microphone caught it after a reply
         case "say": if !g.out { g.summon() }; g.take(a)
         case "hear": do { try g.ears.hear(URL(fileURLWithPath: a)) } catch { log("can't play that: \(error)") }
+        case "hover": app.isle.held = a != "off"; if a == "off" { app.isle.shut() } else { app.isle.show(WidgetMode(rawValue: a) ?? .now) }
+        case "point": let v = a.split(separator: " ").compactMap { Double($0) }; app.pretend = v.count == 2 ? CGPoint(x: v[0], y: v[1]) : nil   // from the middle of the notch, down
+        case "click": let v = a.split(separator: " ").compactMap { Double($0) }; guard v.count == 2, let w = app.notch else { break }
+            log("open \(app.isle.open), clicks reach him \(!w.ignoresMouseEvents)")
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { NSEvent.mouseEvent(with: t, location: NSPoint(x: w.frame.width / 2 + v[0], y: w.frame.height - v[1]), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map { NSApp.postEvent($0, atStart: false) } }
+        case "full": g.full = a != "off"
         case "mode": if let m = WidgetMode(rawValue: a) { g.mode = m }
         case "example": Snapshots.example(g, at: Date()); UserDefaults.standard.setVolatileDomain(["calendar": "mac"], forName: UserDefaults.argumentDomain)
         case "hands": g.hands(a != "off")

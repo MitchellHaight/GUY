@@ -17,7 +17,7 @@ struct WidgetView: View {
                 Button { guy.summon() } label: { OrbView(mood: guy.out ? guy.mood : .idle, fps: guy.out ? 30 : 15).frame(width: 74, height: 74).contentShape(Circle()) }.buttonStyle(.plain).padding(-8).help("Talk to GUY (\(guy.keyLabel))").accessibilityLabel("Talk to GUY")
                 VStack(alignment: .leading, spacing: 0) { Text(guy.now, format: .dateTime.hour().minute()).type(27, 220).monospacedDigit(); Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(13.5, 500, Look.soft) }
                 Spacer()
-                Button { guy.openSettings() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .light)).foregroundStyle(Look.soft).frame(width: 32, height: 32).contentShape(Rectangle()) }.buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
+                Gear(guy: guy)
             }
             Tabs(mode: $guy.mode)
             FullPane(guy: guy)

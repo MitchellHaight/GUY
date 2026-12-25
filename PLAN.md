@@ -23,7 +23,8 @@ Sleek, realistic, close to Jarvis. Nothing cartoonish, no characters, nothing th
 - Income is recorded only after the owner says yes to a figure GUY has already shown.
 - Empty screens say what to add. Nothing invented.
 - He appears unasked rarely, and the owner controls how often.
-- Hover on the notch belongs to Clatt while Clatt is running. GUY comes when called.
+- He starts small, at the notch, every time (the owner, 2026-12-25). Three sizes: a strip either side of the notch, a panel that opens under the pointer or the hotkey, and the full view of floating pieces, only when asked (Expand, or "expand") and gone again with Collapse, or "collapse".
+- While Clatt is running, the notch itself and the few points beside it are Clatt's. GUY opens from the two ends of his strip.
 
 ## Milestones
 1. App shell, notch panel, orb
@@ -35,7 +36,7 @@ Sleek, realistic, close to Jarvis. Nothing cartoonish, no characters, nothing th
 7. Hour log: ask and confirm
 8. Workout log, runs included. Strava is out for now (the owner, 2026-12-24)
 9. Businesses and income, confirmed together
-10. Desktop widget that changes shape
+10. Floating pieces that change shape, now the full view
 11. Personality: three-day call-out, first open of the day
 12. Impatient-user pass, number audit, spoken-copy pass
 

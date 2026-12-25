@@ -120,7 +120,12 @@ struct Him: View {
 }
 struct Gear: View {
     @ObservedObject var guy: Guy
-    var body: some View { Button { guy.openSettings() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .light)).foregroundStyle(Look.soft).frame(width: 30, height: 30).contentShape(Rectangle()) }.buttonStyle(.plain).help("Settings").accessibilityLabel("Settings") }
+    var body: some View {
+        HStack(spacing: 0) {
+            if Device.mac { Button { guy.full = false } label: { Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Look.cyan).frame(width: 30, height: 30).contentShape(Rectangle()) }.buttonStyle(.plain).help("Back to the notch").accessibilityLabel("Collapse to the notch") }
+            Button { guy.openSettings() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .light)).foregroundStyle(Look.soft).frame(width: 30, height: 30).contentShape(Rectangle()) }.buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
+        }
+    }
 }
 @MainActor private func go(_ g: Guy, _ m: WidgetMode) { withAnimation(.easeInOut(duration: 0.26)) { g.mode = m } }
 

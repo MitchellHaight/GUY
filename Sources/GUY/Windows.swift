@@ -48,6 +48,8 @@ struct SettingsView: View {
                 LabeledContent("Hotkey") { Button(catching ? "Press the keys" : guy.keyLabel) { catchKey() } }
                 if guy.keyTaken { Text("Another app already uses that combination. Pick a different one.").foregroundStyle(.orange) }
                 Toggle("Hands-free", isOn: Binding(get: { guy.wakeOn }, set: { on in if on != guy.wakeOn { guy.summon(); guy.hands(on) } }))
+                Toggle("Open when I point at the notch", isOn: Binding(get: { guy.opensOnHover }, set: { guy.opensOnHover = $0 }))
+                Text("Off, he opens on a click or the hotkey. While Clatt is running, the middle of the notch is Clatt's and GUY answers at either end.").font(.caption).foregroundStyle(.secondary)
                 TextField("Wake phrase", text: $phrase).onSubmit { guy.phrase = phrase }
                 Text(guy.wakeOn ? "He listens on this Mac for his name and does what you say in your apps. No sound is saved. It turns itself off when the Mac locks or sleeps, when you quit him, or after 30 quiet minutes." : "Off. The microphone stays off until you press the hotkey. Turn it on here, from the menu, or by saying “hands-free on”.").font(.caption).foregroundStyle(.secondary)
             }

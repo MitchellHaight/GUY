@@ -25,3 +25,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 OsmoDive in turn credits OpenSkydive (nafisfaysal), OpenSkydive (Nexting), Freefall and Opensky, all MIT.
+
+`Resources/british.txt` is taken from the British dictionary in [misaki](https://github.com/hexgrad/misaki) by hexgrad, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Changed: only the words said differently from American English are kept, in a plainer layout.

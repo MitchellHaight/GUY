@@ -19,7 +19,7 @@ import SwiftUI
         save(sheet, dir + "/orb-moods.png")
         let blank = Guy(store: try! Store(path: ":memory:")); blank.looking = false
         for m in WidgetMode.allCases { blank.mode = m; widget(blank, dir + "/empty-\(m.rawValue).png") }
-        blank.out = true; blank.mood = .listening; notch(blank, dir + "/notch-listening.png")
+        small(blank, dir + "/small-empty"); blank.out = true; blank.mood = .listening; notch(blank, dir + "/notch-listening.png")
 
         let g = Guy(store: try! Store(path: ":memory:")), s = g.store, t = g.today; g.looking = false
         example(g, at: t.at(14, 35)); g.now = t.at(14, 35)
@@ -35,10 +35,10 @@ import SwiftUI
         if let j = try? s.addJob("Example research question") { s.finishJob(j, "Example answer. A real one starts with the answer, then the facts and where each came from.", problem: nil); g.pending = .none; g.draft = nil; g.card = .job(j); g.reply = "That thing you handed me is done."; notch(g, dir + "/notch-example-job.png") }
         render(VStack(spacing: 14) { HandsSign(state: .ready, phrase: "Hey GUY"); HandsSign(state: .working, phrase: ""); HandsSign(state: .waiting, phrase: "") }.padding(20).background(Color.gray), dir + "/hands.png")
         g.card = .none
-        g.mode = .now; test(g, dir)
+        small(g, dir + "/small-example"); g.mode = .now; test(g, dir)
         let a = card(g, .now, dir), b2 = card(g, .income, dir)
         render(VStack(spacing: 26) {   // one tall picture to judge a look from a phone
-            NotchView(guy: g).background(Pane(docked: true))
+            island(g)
             HStack(alignment: .top, spacing: 14) { a; b2 }.frame(width: 814)
             HStack(spacing: 34) { ForEach([Mood.listening, .thinking, .pushing], id: \.self) { m in VStack(spacing: 4) { OrbView(mood: m).frame(width: 210, height: 210); Text(["listening": "Listening", "thinking": "Thinking", "pushing": "Pushing you"][m.rawValue]!).type(16, 500, .white.opacity(0.85)) } } }
         }.padding(.bottom, 26).frame(width: 830).background(wall), dir + "/look.png")
@@ -95,11 +95,18 @@ import SwiftUI
             for (i, k) in [Color(0xE4572E), Color(0x17BEBB), Color(0xFFC914), Color(0x2E86FF)].enumerated() where !dark { c.fill(Path(roundedRect: CGRect(x: CGFloat(i) * z.width / 4 + 10, y: z.height * [0.12, 0.44, 0.30, 0.70][i], width: z.width / 4.6, height: 120), cornerRadius: 8), with: .color(k)) }
         }
     }
-    private static func test(_ g: Guy, _ dir: String) { for d in [false, true] { render(HStack(alignment: .top, spacing: 0) { scene(g, 24); if !Look.theme.wide { NotchView(guy: g) } }.overlay(alignment: .top) { if Look.theme.wide { NotchView(guy: g) } }.padding(10).background(busy(d)), dir + "/over-\(d ? "dark" : "bright").png") } }
+    private static func test(_ g: Guy, _ dir: String) { for d in [false, true] { render(HStack(alignment: .top, spacing: 0) { scene(g, 24); if !Look.theme.wide { island(g) } }.overlay(alignment: .top) { if Look.theme.wide { island(g) } }.padding(10).background(busy(d)), dir + "/over-\(d ? "dark" : "bright").png") } }
     static var wall: LinearGradient { LinearGradient(colors: [Color(0x8A6A54), Color(0x41605C), Color(0x1E3440)], startPoint: .topLeading, endPoint: .bottomTrailing) }
     private static func card(_ g: Guy, _ m: WidgetMode, _ dir: String) -> some View { let p = dir + "/part-\(m.rawValue).png"; g.mode = m; g.out = false; let e: CGFloat = Look.theme.loose ? 30 : 0; if Look.theme.wide { render(scene(g, 0).scaleEffect(0.27).frame(width: 400, height: 233), p) } else { render(WidgetView(guy: g).background(Pane()).padding(e), p) }; g.out = true; defer { try? FileManager.default.removeItem(atPath: p) }; let i = NSImage(contentsOfFile: p) ?? NSImage(); return Image(nsImage: i).padding(-e) }
     /// Core is drawn on a whole laptop screen, because that's what it fills.
     @ViewBuilder private static func scene(_ g: Guy, _ pad: CGFloat) -> some View { if Look.theme.wide { WidgetView(guy: g).frame(width: 1470, height: 860) } else { WidgetView(guy: g).background(Pane()).padding(pad) } }
     static func widget(_ g: Guy, _ p: String) { render(scene(g, 24).background(wall), p) }
-    static func notch(_ g: Guy, _ p: String) { render(NotchView(guy: g).background(Pane(docked: true)).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) }.padding([.horizontal, .bottom], 28).background(wall), p) }
+    /// `tab` nil draws whatever he's doing; otherwise the panel you get by pointing, or the strip.
+    private static func island(_ g: Guy, tab: WidgetMode? = nil) -> some View { let i = Isle(); tab.map { i.show($0) }; return Island(guy: g, isle: i).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) } }
+    static func notch(_ g: Guy, _ p: String) { render(island(g).padding([.horizontal, .bottom], 28).background(wall), p) }
+    /// The strip and every panel, over a white page and over a dark one.
+    static func small(_ g: Guy, _ p: String) {
+        let was = g.out; g.out = false; defer { g.out = was }
+        for d in [false, true] { render(VStack(spacing: 22) { island(g); ForEach([[WidgetMode.now, .tasks], [.day, .fitness], [.income, .life]], id: \.self) { r in HStack(alignment: .top, spacing: 22) { ForEach(r, id: \.self) { island(g, tab: $0) } } } }.padding([.horizontal, .bottom], 24).background(busy(d)), p + (d ? "-dark.png" : "-bright.png")) }
+    }
 }

@@ -12,7 +12,7 @@ enum Card: Equatable { case none, morning, tasks, agenda(Day), income(String), f
 enum Pending: Equatable { case none, hour(Day, Int, String?), reason(Int), income(String), draft, dump, fill(Int, Date, Int) }
 enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var title: String { ["Only when I call", "Rarely", "Every hour"][rawValue] }
-    var blurb: String { ["He stays put. Reminders you set yourself still come through.", "Meetings starting in 5 minutes and your own reminders. He asks about your hours when you call him, or on the widget.", "Everything in Rarely, plus he comes out to ask what you did each hour. He waits if you're typing or in a meeting."][rawValue] }
+    var blurb: String { ["He stays put. Reminders you set yourself still come through.", "Meetings starting in 5 minutes and your own reminders. He asks about your hours when you call him, or in the full view.", "Everything in Rarely, plus he comes out to ask what you did each hour. He waits if you're typing or in a meeting."][rawValue] }
 }
 
 /// GUY himself: what he knows, what he's doing, what he says next.
@@ -46,6 +46,9 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     @Published var keyTaken = false
     @Published var report: IncomeReport?   // the last month worked out, with its working
     @Published var voiceboxVoices: [String]?
+    /// The floating pieces are out. Always starts small, at the notch.
+    @Published var full = false { didSet { if full != oldValue { onFull(full) } } }
+    var onFull: (Bool) -> Void = { _ in }
     @Published var draft: Draft? { didSet { drafted = draft == nil ? nil : Date() } }          // something he's put together, waiting for a yes
     @Published var pop: Int?              // he came out on his own: was it worth it?
     @Published var seen: Seen?            // what he was last asked to explain
@@ -87,6 +90,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var speak: Bool { get { set("speak") ?? true } set { d.set(newValue, forKey: "speak"); objectWillChange.send(); if !newValue { voice.stop() } } }
     var brainID: String { get { d.string(forKey: "brain") ?? "" } set { d.set(newValue, forKey: "brain"); objectWillChange.send() } }
     var watchApps: Bool { get { set("watchApps") ?? true } set { d.set(newValue, forKey: "watchApps"); objectWillChange.send() } }
+    var opensOnHover: Bool { get { set("opensOnHover") ?? true } set { d.set(newValue, forKey: "opensOnHover"); objectWillChange.send() } }
     var metric: Bool { get { set("metric") ?? (Locale.current.measurementSystem == .metric) } set { d.set(newValue, forKey: "metric"); objectWillChange.send() } }
     #if os(macOS)
     var useVoicebox: Bool { get { d.bool(forKey: "voicebox") } set { d.set(newValue, forKey: "voicebox"); voice.engine = newValue ? .voicebox : .mac; objectWillChange.send(); if newValue { Task { await wakeVoicebox() } } } }
@@ -302,7 +306,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
                 return true
             case .income(let m):
                 if i == .yes { pending = .none; confirmIncome(m, aloud: true); return true }
-                if i == .no { pending = .none; mode = .income; say("Then one of the records is off. They're on the widget. Fix the wrong one and ask me again."); return true }
+                if i == .no { pending = .none; mode = .income; say("Then one of the records is off. They're in the full view, under Income. Fix the wrong one and ask me again."); return true }
                 if i != nil { pending = .none }
                 return false
             }
@@ -344,7 +348,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
             DispatchQueue.main.async {
                 guard me == self.turn else { return }
                 speakUp(s.finish()); doIt()
-                let wrong = failed == 0 ? nil : "Actually, hold on. \(failed == 1 ? "One part of that" : "Some of that") didn't go through. Check the widget."
+                let wrong = failed == 0 ? nil : "Actually, hold on. \(failed == 1 ? "One part of that" : "Some of that") didn't go through. Have a look in the full view."
                 if !all.isEmpty { self.store.said("guy", all) }
                 if let w = wrong { self.say(w, keep: !all.isEmpty) }
                 else if let bad, all.isEmpty { self.problem = bad; self.mood = .speaking; self.say("My brain's not answering. \(b.label) said no.") }

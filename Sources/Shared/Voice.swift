@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import GuyCatch
+import GuyCore
 
 /// Speaks sentences in order. Everything goes through one player, so the orb can move to the real sound.
 final class Voice: NSObject {
@@ -111,9 +112,25 @@ final class Voice: NSObject {
         return e == nil && o.frameLength > 0 ? o : nil
     }
     private static func fetch(_ s: String, _ profile: String, _ f: AVAudioFormat) async -> AVAudioPCMBuffer? {
-        var r = URLRequest(url: URL(string: "http://127.0.0.1:17493/v1/audio/speech")!); r.httpMethod = "POST"; r.timeoutInterval = 25
+        // His own voice goes by the route that keeps British sounds in the text; any other voice is just sent the words.
+        if let gb = british, let id = await kokoro(profile) { if let b = await ask("generate/stream", ["profile_id": id, "engine": "kokoro", "language": "en", "text": gb.mark(s), "max_chunk_chars": 5000], f) { route = "British"; return b } }
+        route = "plain"; return await ask("v1/audio/speech", ["model": "tts-1", "voice": profile, "input": s, "speed": pace[profile] ?? 1], f)
+    }
+    private static let british = British(url: Bundle.main.url(forResource: "british", withExtension: "txt") ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/Resources/british.txt"))
+    /// Which way the last line was sent, for test runs.
+    private(set) static var route = ""
+    private static var ids: [String: String] = [:]
+    /// The id of a profile that uses one of Kokoro's British voices at an ordinary pace, or nil.
+    private static func kokoro(_ name: String) async -> String? {
+        if let i = ids[name] { return i.isEmpty ? nil : i }
+        guard pace[name] == nil, let u = URL(string: "http://127.0.0.1:17493/profiles"), let (d, _) = try? await URLSession.shared.data(from: u), let l = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return nil }
+        let p = l.first { $0["name"] as? String == name }, v = p?["preset_voice_id"] as? String ?? ""
+        let i = p?["preset_engine"] as? String == "kokoro" && (v.hasPrefix("bm_") || v.hasPrefix("bf_")) ? p?["id"] as? String ?? "" : ""; ids[name] = i; return i.isEmpty ? nil : i
+    }
+    private static func ask(_ path: String, _ body: [String: Any], _ f: AVAudioFormat) async -> AVAudioPCMBuffer? {
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:17493/" + path)!); r.httpMethod = "POST"; r.timeoutInterval = 25
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "tts-1", "voice": profile, "input": s, "speed": pace[profile] ?? 1])
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
         guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("guy-\(UUID().uuidString).wav"); defer { try? FileManager.default.removeItem(at: u) }
         guard (try? d.write(to: u)) != nil, let file = try? AVAudioFile(forReading: u), let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)), (try? file.read(into: b)) != nil, let c = AVAudioConverter(from: b.format, to: f) else { return nil }

@@ -13,6 +13,8 @@ Read `PLAN.md` for the design and the rules. This file is the state of things.
 - `Sources/GuyCore` has no interface and holds the logic. `Sources/GUY` is the app; `Guy.swift` is the centre of it.
 
 - `Hands.swift` works a `Stage`: the real Mac, or `FakeStage` in a `--test` copy, which never touches a real app. Test commands for it: `page mail`, `page evil`, `steps`. Also `mailbox` (a pretend inbox), `explain <text>`.
+- `Island.swift` is GUY at the notch: strip, panel and conversation in one shape. `Hover.swift` (GuyCore, tested) decides when it opens and closes. `guy.full` shows the floating pieces. Test commands: `hover tasks`, `hover off`, `full`, `full off`, `point x y` (a pretend pointer, measured from the middle of the notch) and `click x y`.
+- `British.swift` writes British sounds into his words before Voicebox speaks them, because Voicebox gives every English voice American pronunciations. The word list is `Resources/british.txt`, made from misaki's (see CREDITS). It goes by `/generate/stream`; the other route strips the marks. Words not in the list still come out American.
 - `Eyes.swift` reads the screen, `Errands.swift` does background research and page checks, `Mail.swift` reads Gmail and writes drafts. The iPhone app is `iPhone/GUY.xcodeproj` with `Sources/Phone`.
 
 ## Learned the hard way
@@ -34,5 +36,5 @@ Read `PLAN.md` for the design and the rules. This file is the state of things.
 
 ## Not done
 See "Waiting on the owner" in `PLAN.md`.
-- Voice: "GUY Daniel" is chosen. "GUY Daniel Deep", "Close", "Suit" and "Crisp" are the same ready-made Kokoro voice reshaped with Voicebox effects; the speeds are in `Voice.pace`. Voicebox refuses blended Kokoro voices.
+- Voice: "GUY Daniel" is the owner's pick (2026-12-25), made more British. "GUY Daniel Deep", "Close", "Suit" and "Crisp" are the same ready-made Kokoro voice reshaped with Voicebox effects; the speeds are in `Voice.pace`. Voicebox refuses blended Kokoro voices.
 - Looks: `Theme.kin` says which older look a blue one borrows type and buttons from. `Theme.wide` looks fill the screen; the rest are one group you drag.

@@ -1,6 +1,6 @@
 # GUY
 
-A personal assistant that lives in a Mac's notch. Press a hotkey and he comes out, listens, and answers out loud. He keeps your tasks, hours, workouts, meetings and income, and calls you out when you keep pushing something.
+A personal assistant that lives in a Mac's notch. Point at it for a small panel, press a hotkey to talk, or say "expand" for the full view. He listens and answers out loud. He keeps your tasks, hours, workouts, meetings and income, and calls you out when you keep pushing something.
 
 Native Swift, macOS 26 or later, no outside packages. Speech is recognised on the Mac. Answers that need thinking go to the Claude command line app if it's installed and signed in, or to a local Ollama model.
 
