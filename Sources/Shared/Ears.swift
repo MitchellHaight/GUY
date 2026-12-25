@@ -1,5 +1,7 @@
 import AVFoundation
+#if os(macOS)
 import CoreAudio
+#endif
 import Foundation
 import GuyCore
 import Speech
@@ -32,7 +34,7 @@ final class Ears {
         Task { @MainActor in
             let ok = if Self.fake { true } else { await AVCaptureDevice.requestAccess(for: .audio) }
             guard w == want else { return }   // stopped or restarted while macOS was asking
-            guard ok else { onProblem("I can't hear you yet. Turn on GUY under System Settings, Privacy & Security, Microphone."); return }
+            guard ok else { onProblem(Device.mac ? "I can't hear you yet. Turn on GUY under System Settings, Privacy & Security, Microphone." : "I can't hear you yet. Turn on the microphone for GUY in Settings."); return }
             mode = m; muted = false; level = 0
             do { try await open(); guard w == want else { return }; try mic() } catch { stop(); onProblem("The microphone wouldn't start. \(error.localizedDescription)") }
         }
@@ -50,7 +52,7 @@ final class Ears {
     }
     @MainActor private func open() async throws {
         close(); fixed = ""; soft = ""; from = 0; sent = false; changed = Date(); began = Date(); wakeCheck = nil; held = []; openUntil = .distantPast
-        guard SpeechTranscriber.isAvailable, let loc = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en_US")) else { throw DBError(description: "This Mac's speech recognition isn't available.") }
+        guard SpeechTranscriber.isAvailable, let loc = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en_US")) else { throw DBError(description: "Speech recognition isn't available on this \(Device.name).") }
         let me = session
         let t = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
         _ = try? await AssetInventory.reserve(locale: loc)
@@ -66,6 +68,7 @@ final class Ears {
         try await a.start(inputSequence: s)
         lock.withLock { analyzer = a; feed = c; format = f; conv = nil }
     }
+    #if os(macOS)
     /// The built-in microphone. Opening AirPods as a mic all day would turn the owner's music to phone quality.
     private static func builtIn() -> AudioDeviceID? {
         var ad = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), n: UInt32 = 0
@@ -78,11 +81,17 @@ final class Ears {
             return AudioObjectGetPropertyDataSize(id, &s, 0, nil, &k) == noErr && k > 0
         }
     }
+    #endif
     private func mic() throws {
         if engine?.isRunning == true { return }
         if Self.fake { startTimer(); return }
+        #if !os(macOS)
+        try Sound.on()
+        #endif
         let e = AVAudioEngine(), i = e.inputNode
+        #if os(macOS)
         if var d = Self.builtIn(), let u = i.audioUnit { AudioUnitSetProperty(u, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &d, 4) }
+        #endif
         let f = i.outputFormat(forBus: 0); guard f.sampleRate > 0, f.channelCount > 0 else { throw DBError(description: "No microphone found.") }
         i.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] b, _ in self?.take(b) }
         e.prepare(); try e.start(); engine = e; startTimer()
@@ -153,3 +162,11 @@ final class Ears {
         }
     }
 }
+
+#if !os(macOS)
+/// The phone's speaker and microphone, borrowed while he's talking or listening. Music carries on afterwards.
+enum Sound {
+    static func on() throws { let s = AVAudioSession.sharedInstance(); try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP]); try s.setActive(true) }
+    static func off() { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+}
+#endif

@@ -46,6 +46,11 @@ import SwiftUI
     /// The app icon: him, on dark glass.
     static func icon(to dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        // The iPhone's: full square, no transparency. iOS rounds it.
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!, x = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!, full = CGRect(x: 0, y: 0, width: 1024, height: 1024)
+        x.drawLinearGradient(CGGradient(colorsSpace: cs, colors: [CGColor(srgbRed: 0.01, green: 0.03, blue: 0.05, alpha: 1), CGColor(srgbRed: 0.05, green: 0.12, blue: 0.16, alpha: 1)] as CFArray, locations: nil)!, start: .zero, end: CGPoint(x: 400, y: 1024), options: [])
+        if let f = OrbRenderer.still(.idle, px: 1024, time: 4.2, level: 0.35, gaze: [0.2, 0.1]) { x.draw(f, in: full.insetBy(dx: 40, dy: 40)) }
+        if let i = x.makeImage(), let d = NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: dir + "/phone.png")) }
         for (n, px) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2x", 64), ("128x128", 128), ("128x128@2x", 256), ("256x256", 256), ("256x256@2x", 512), ("512x512", 512), ("512x512@2x", 1024)] {
             let k = CGFloat(px), r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
             NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)

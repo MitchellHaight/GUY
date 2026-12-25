@@ -46,6 +46,9 @@ final class Voice: NSObject {
     func warmUp() { guard engine == .voicebox else { return }; Task { [profile, format] in _ = await Self.fetch("Good.", profile, format) } }
     private func start() -> Bool {
         if audio.isRunning { return true }
+        #if !os(macOS)
+        try? Sound.on()
+        #endif
         audio.mainMixerNode.removeTap(onBus: 0)
         audio.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] b, _ in
             guard let c = b.floatChannelData?[0] else { return }

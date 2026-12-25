@@ -39,7 +39,7 @@ struct NotesImport: View {
 }
 
 struct SettingsView: View {
-    @ObservedObject var guy: Guy
+    @ObservedObject var guy: Guy; @ObservedObject var host: PhoneHost
     @State private var gid = ""; @State private var gsec = ""; @State private var msg: String?; @State private var busy = false; @State private var phrase = ""; @State private var catching = false; @State private var monitor: Any?; @State private var facts: [String] = []
     var body: some View {
         Form {
@@ -74,6 +74,20 @@ struct SettingsView: View {
                 Picker("Thinks with", selection: Binding(get: { guy.brainID }, set: { guy.brainID = $0 })) { Text("Strongest: \(guy.brains.first?.label ?? (guy.looking ? "looking" : "none found"))").tag(""); ForEach(guy.brains) { Text($0.label).tag($0.id) } }
                 Button("Look again") { guy.findBrains() }
                 Text(guy.brainNow?.local == true ? "Everything stays on this Mac." : "Your question goes to this model's maker, along with your tasks, hours, workouts, this month's income and the week's calendar.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("iPhone") {
+                Toggle("Let my iPhone connect", isOn: Binding(get: { host.on }, set: { host.turn(on: $0) }))
+                if host.on {
+                    HStack(alignment: .top, spacing: 16) {
+                        if let p = host.picture { Image(nsImage: p).interpolation(.none).resizable().frame(width: 150, height: 150).padding(8).background(.white, in: RoundedRectangle(cornerRadius: 10)).accessibilityLabel("Pairing code") }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(host.phones > 0 ? "Connected." : "Point the iPhone's camera at this and open it in GUY.").fixedSize(horizontal: false, vertical: true)
+                            Button("Copy the code instead") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(host.key.map(Pairing.link) ?? "", forType: .string) }
+                            Button("Make a new code") { host.pair() }
+                        }
+                    }
+                }
+                Text(host.problem ?? (host.on ? "Anyone with this code can read everything GUY knows, so don't share it. A new code cuts off the old one. It works while GUY is open here and both are on the same Wi-Fi." : "Off. Nothing on the network can reach GUY.")).font(.caption).foregroundStyle(host.problem == nil ? Color.secondary : .orange)
             }
             Section("Voice") {
                 Toggle("Speak out loud", isOn: Binding(get: { guy.speak }, set: { guy.speak = $0 }))

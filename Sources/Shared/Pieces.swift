@@ -2,6 +2,14 @@ import Charts
 import GuyCore
 import SwiftUI
 
+/// Which of the two this is, for words like "click" and "tap".
+enum Device {
+    #if os(macOS)
+    static let mac = true, tap = "Click", name = "Mac"
+    #else
+    static let mac = false, tap = "Tap", name = "iPhone"
+    #endif
+}
 struct Empty: View {
     let title: String, hint: String
     var body: some View { VStack(alignment: .leading, spacing: 5) { Text(title).type(19, 300); Text(hint).type(14, 500, Look.soft).fixedSize(horizontal: false, vertical: true) }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6) }
@@ -61,7 +69,7 @@ struct Agenda: View {
     var body: some View {
         let l = guy.meetings.filter { $0.allDay ? ($0.start <= day.start() && $0.end > day.start()) : Day($0.start) == day }
         VStack(alignment: .leading, spacing: 7) {
-            if !guy.connected { Text(guy.source == .none ? "No calendar yet." : guy.calendarProblem ?? "Reading your calendar.").type(14.5, 500, Look.soft).fixedSize(horizontal: false, vertical: true); if guy.source == .none || guy.calendarProblem != nil { Button("Connect it") { guy.openSettings() }.buttonStyle(WordButton(color: Look.cyan)) } }
+            if !guy.connected { Text(guy.source == .none ? "No calendar yet." : guy.calendarProblem ?? "Reading your calendar.").type(14.5, 500, Look.soft).fixedSize(horizontal: false, vertical: true); if Device.mac, guy.source == .none || guy.calendarProblem != nil { Button("Connect it") { guy.openSettings() }.buttonStyle(WordButton(color: Look.cyan)) } }
             else if l.isEmpty { Text("Nothing booked \(Say.day(day, today: guy.today)).").type(14.5, 500, Look.soft) }
             ForEach(l.prefix(limit)) { m in
                 let past = !m.allDay && m.end < guy.now, on = !m.allDay && m.start <= guy.now && m.end > guy.now
@@ -80,7 +88,7 @@ struct Agenda: View {
 struct HourAsk: View {
     @ObservedObject var guy: Guy; let day: Day, hour: Int; var guess: String?, spoken = false   // spoken: he has just asked it in words
     @State private var text = ""; @State private var write = false
-    func save(_ t: String, _ o: String) { try? guy.store.logHour(day, hour, t, origin: o); if case .hour = guy.pending { guy.pending = .none }; if guy.out, !guy.speak || guy.mood == .idle { guy.dismiss() } }
+    func save(_ t: String, _ o: String) { try? guy.store.logHour(day, hour, t, origin: o); if case .hour = guy.pending { guy.pending = .none }; if guy.out, guy.mood == .idle || !guy.speak { guy.dismiss() } }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let e = (try? guy.store.hours(day))?.first(where: { $0.hour == hour }) {
@@ -113,5 +121,21 @@ struct Columns: View {
             .chartXSelection(value: $over).chartOverlay { p in GeometryReader { g in Color.clear.contentShape(Rectangle()).onContinuousHover { if case .active(let q) = $0, let f = p.plotFrame { over = p.value(atX: q.x - g[f].minX) } else { over = nil } } } }
             .frame(height: height)
         }.accessibilityElement(children: .ignore).accessibilityLabel(bars.map { "\($0.id), \($0.words)" }.joined(separator: ". "))
+    }
+}
+
+
+/// Each business's number and exactly how it was reached.
+struct Working: View {
+    @ObservedObject var guy: Guy; let report: IncomeReport
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(report.lines, id: \.business.id) { l in
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 1) { Text(l.business.name).type(15); Text(l.working).type(12.5, 500, l.cents == nil ? Look.amber : Look.faint).fixedSize(horizontal: false, vertical: true) }
+                    Spacer(); Text(l.cents.map { Say.money($0, l.business.currency) } ?? "no number").type(15, 600, l.cents == nil ? Look.amber : Look.ink).monospacedDigit()
+                }
+            }
+        }
     }
 }

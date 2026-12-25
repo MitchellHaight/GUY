@@ -3,11 +3,13 @@ import Foundation
 public struct BrainChoice: Identifiable, Equatable, Hashable {
     public enum Kind: String { case claude, codex, opencode, ollama }
     public let kind: Kind; public let model: String; public let path: String; public let label: String
+    public init(kind: Kind, model: String, path: String, label: String) { self.kind = kind; self.model = model; self.path = path; self.label = label }
     public var id: String { "\(kind.rawValue):\(model)" }
     /// True when nothing leaves this Mac.
     public var local: Bool { kind == .ollama }
 }
 
+#if os(macOS)
 /// Finds the models on this Mac and talks to them. No API keys: each tool uses the sign-in it already has.
 public final class Brain {
     public init() {}
@@ -153,3 +155,15 @@ public final class Brain {
         } catch { done("I couldn't reach Ollama.") }
     }
 }
+#else
+/// On the phone the thinking happens on the owner's Mac, over the paired link.
+public final class Brain {
+    public init() {}
+    public var send: (_ prompt: String, _ text: @escaping (String) -> Void, _ done: @escaping (String?) -> Void) -> Void = { _, _, d in d("The Mac isn't connected.") }
+    public var hush: () -> Void = {}, warm: () -> Void = {}
+    public func warmUp(_ c: BrainChoice?, system: String) { if c != nil { warm() } }
+    public func cool() {}
+    public func cancel() { hush() }
+    public func ask(_ c: BrainChoice, system: String, prompt: String, text: @escaping (String) -> Void, done: @escaping (String?) -> Void) { send(prompt, text, done) }
+}
+#endif

@@ -16,4 +16,6 @@
 <key>NSSpeechRecognitionUsageDescription</key><string>GUY turns what you say into text on this Mac.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>GUY reads your meetings so he can tell you what's next. He never changes them.</string>
 <key>NSAppleEventsUsageDescription</key><string>GUY reads the notes you pick so you can bring your to-dos over. He never changes your notes.</string>
+<key>NSLocalNetworkUsageDescription</key><string>GUY talks to your own iPhone, if you pair it. The link is encrypted.</string>
+<key>NSBonjourServices</key><array><string>_guy._tcp</string></array>
 </dict></plist>

@@ -58,21 +58,6 @@ struct NotchView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-
-/// Each business's number and exactly how it was reached.
-struct Working: View {
-    @ObservedObject var guy: Guy; let report: IncomeReport
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ForEach(report.lines, id: \.business.id) { l in
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 1) { Text(l.business.name).type(15); Text(l.working).type(12.5, 500, l.cents == nil ? Look.amber : Look.faint).fixedSize(horizontal: false, vertical: true) }
-                    Spacer(); Text(l.cents.map { Say.money($0, l.business.currency) } ?? "no number").type(15, 600, l.cents == nil ? Look.amber : Look.ink).monospacedDigit()
-                }
-            }
-        }
-    }
-}
 struct WeekLine: View {
     @ObservedObject var guy: Guy
     var body: some View {

@@ -30,6 +30,7 @@ import GuyCore
         let a = p.count > 1 ? p[1] : ""; log("> \(l)")
         switch c {
         case "key": g.hotkeyPressed()
+        case "phone": if a == "off" { app.host.stop() } else { app.host.pair() }; log("pairing: \(app.host.key.map(Pairing.link) ?? "off")")
         case "seen":   // is each window really visible, and are its instruments drawing?
             for w in NSApp.windows where w.isVisible { var n: [String] = []; func walk(_ v: NSView) { if let o = v as? OrbView.Live.Pass { n.append("\(Int(o.bounds.width))pt drawn \(o.drawn)") }; v.subviews.forEach(walk) }; w.contentView.map(walk); log("\(Int(w.frame.width)) wide, level \(w.level.rawValue), \(w.occlusionState.contains(.visible) ? "visible" : "covered"), \(n)") }
         case "look": if let t = Theme(rawValue: a) { g.theme = t; UserDefaults.standard.removeObject(forKey: "theme") }   // the same switch the picker makes, without keeping it

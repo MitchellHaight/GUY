@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import GuyCore
 import SwiftUI
 
@@ -15,7 +17,10 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
 
 /// GUY himself: what he knows, what he's doing, what he says next.
 @MainActor final class Guy: ObservableObject {
-    let store: Store, voice = Voice(), ears = Ears(), brain = Brain(), cal = CalendarLink(), key = HotKey()
+    let store: Store, voice = Voice(), ears = Ears(), brain = Brain(), cal = CalendarLink()
+    #if os(macOS)
+    let key = HotKey()
+    #endif
     private let d = UserDefaults.standard
     /// A yes/no setting, or nil if the owner never touched it.
     private func set(_ k: String) -> Bool? { d.object(forKey: k) == nil ? nil : d.bool(forKey: k) }
@@ -47,7 +52,14 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     private var beat: Timer?, leave: DispatchWorkItem?, askedMeetings = Set<String>(), askedHour = "", turn = 0, aloud = false
     private var uninvited = false   // he came out on his own, so nobody has agreed to talk to him yet
     private var overhearing = false // the microphone reopened after a reply, so this may be other people talking
+    #if os(macOS)
     var locked = ((CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Int) == 1
+    #else
+    var locked = false
+    #endif
+    /// On the phone, a typed message gets a silent answer.
+    var silent = false
+    private var talks: Bool { speak && !silent }
 
     // Settings
     var source: CalendarLink.Source { get { .init(rawValue: d.string(forKey: "calendar") ?? "") ?? .none } set { d.set(newValue.rawValue, forKey: "calendar"); objectWillChange.send(); refreshCalendar() } }
@@ -60,13 +72,17 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var brainID: String { get { d.string(forKey: "brain") ?? "" } set { d.set(newValue, forKey: "brain"); objectWillChange.send() } }
     var watchApps: Bool { get { set("watchApps") ?? true } set { d.set(newValue, forKey: "watchApps"); objectWillChange.send() } }
     var metric: Bool { get { set("metric") ?? (Locale.current.measurementSystem == .metric) } set { d.set(newValue, forKey: "metric"); objectWillChange.send() } }
+    #if os(macOS)
     var useVoicebox: Bool { get { d.bool(forKey: "voicebox") } set { d.set(newValue, forKey: "voicebox"); voice.engine = newValue ? .voicebox : .mac; objectWillChange.send(); if newValue { Task { await wakeVoicebox() } } } }
+    #endif
     var voiceProfile: String { get { d.string(forKey: "voiceProfile") ?? "" } set { d.set(newValue, forKey: "voiceProfile"); voice.profile = newValue; objectWillChange.send() } }
+    #if os(macOS)
     var hotkey: (UInt32, UInt32) {
         get { (UInt32(d.object(forKey: "keyCode") as? Int ?? 5), UInt32(d.object(forKey: "keyMods") as? Int ?? 0x0A00)) }   // Option+Shift+G
         set { d.set(Int(newValue.0), forKey: "keyCode"); d.set(Int(newValue.1), forKey: "keyMods"); keyTaken = !key.register(newValue.0, newValue.1); objectWillChange.send() }
     }
     var keyLabel: String { HotKey.label(hotkey.0, hotkey.1) }
+    #endif
     var brainNow: BrainChoice? { brains.first { $0.id == brainID } ?? brains.first }
     var connected: Bool { source != .none && calendarAt != nil }
     var today: Day { Day(now) }
@@ -82,8 +98,11 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         ears.onSilence = { [weak self] in self?.quiet() }
         ears.onProblem = { [weak self] t in self?.problem = t; if self?.mood == .listening { self?.mood = .idle } }
         voice.onIdle = { [weak self] in self?.finishedTalking() }
+        #if os(macOS)
         key.pressed = { [weak self] in MainActor.assumeIsolated { self?.hotkeyPressed() } }
+        #endif
     }
+    #if os(macOS)
     /// Everything that runs while the app is open. All of it stops when the app quits.
     func begin() {
         let k = hotkey; keyTaken = !key.register(k.0, k.1)
@@ -115,9 +134,26 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         for _ in 0..<40 where voiceboxVoices == nil { try? await Task.sleep(for: .seconds(1)); voiceboxVoices = await Voice.voicebox() }
         if voiceboxVoices != nil { voice.warmUp() }
     }
+    #else
+    /// The phone keeps its own copy and its own clock. The Mac does the thinking and the calendar.
+    func begin() {
+        looking = false; now = Date(); try? store.rollOver(); store.forgetTalk(before: now.addingTimeInterval(-86400)); workOutIncome(today.month); morningIfNew()
+        beat?.invalidate(); beat = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pulse(20) } }
+    }
+    func end() { beat?.invalidate(); if out { dismiss() } }
+    /// What the Mac knows that isn't in the record: meetings, this month's sources, how you measure things.
+    func learn(_ x: Extras) {
+        d.set(x.name, forKey: "name"); d.set(x.metric, forKey: "metric"); d.set(x.calendar ? "mac" : "", forKey: "calendar")
+        meetings = x.meetings; calendarAt = x.calendarAt; calendarProblem = x.calendarProblem; macReport = x.report; workOutIncome(report?.month ?? today.month)
+    }
+    private var macReport: IncomeReport?
+    #endif
+    #if os(macOS)
     func findBrains() { looking = true; Task.detached { let b = Brain.detect(); await MainActor.run { self.brains = b; self.looking = false } } }
+    #endif
 
     // MARK: Coming out and going back
+    /// The hotkey on the Mac, a tap on him on the phone.
     func hotkeyPressed() {
         if !out { summon(); return }
         switch mood {
@@ -130,7 +166,10 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     func summon(byVoice: Bool = false) {
         leave?.cancel(); problem = nil; heard = ""; reply = ""; now = Date()
         if !out { card = .none; pending = .none }
-        uninvited = false; out = true; openPanel(); NSSound(named: "Tink")?.play()
+        uninvited = false; out = true; openPanel(); silent = false
+        #if os(macOS)
+        NSSound(named: "Tink")?.play()
+        #endif
         if byVoice { mood = .listening } else { listen() }
         brain.warmUp(brainNow, system: Persona.system)
         // One honest question while he's here, instead of popping up for it later.
@@ -157,7 +196,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     func say(_ t: String, mood m: Mood = .speaking, keep: Bool = false) {
         if !keep { reply = t }
         store.said("guy", t); mood = m
-        if speak { ears.muted = true; voice.say(t) } else { finishedTalking() }
+        if talks { ears.muted = true; voice.say(t) } else { finishedTalking() }
     }
     private func finishedTalking() {
         guard out, mood != .thinking else { return }
@@ -166,7 +205,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         // He came out on his own. Without hands-free the microphone waits for the hotkey, even if he asked something.
         // With it, talk in the room still isn't for him unless he asked.
         if uninvited, pending == .none || !wakeOn { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(8); return }
-        if speak || pending != .none { listen(); overhearing = true; leaveSoon(10) } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(12) }
+        if talks || !silent && pending != .none { listen(); overhearing = true; leaveSoon(10) } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(12) }
     }
     func take(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }
@@ -236,7 +275,11 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     // MARK: Thinking
     private func think(_ t: String, note: String? = nil, again: Bool = false) {
         guard let b = brainNow else {
+            #if os(macOS)
             say(looking ? "Give me a second. I'm still waking up." : "I haven't got a brain to think with. Sign in to Claude Code, then have a look in settings."); return
+            #else
+            say("I need the Mac for that one, and I can't reach it. Tasks, hours, runs and what's next all still work."); return
+            #endif
         }
         mood = .thinking; let me = turn
         let from = today.adding(-14).start()
@@ -246,7 +289,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         var notForHim = false, did = 0
         let doIt = { [weak self] in if s.actions.contains(where: { $0["do"] as? String == "ignore" }) { notForHim = true; _ = s.takeActions() }; did += s.actions.count; failed += self?.act(s.takeActions()) ?? 0 }
         let speakUp: ([String]) -> Void = { [weak self] lines in guard let self else { return }
-            for l in lines { all += (all.isEmpty ? "" : " ") + l; if !began { began = true; self.mood = .speaking }; if self.speak { self.ears.muted = true; self.voice.say(l) } }
+            for l in lines { all += (all.isEmpty ? "" : " ") + l; if !began { began = true; self.mood = .speaking }; if self.talks { self.ears.muted = true; self.voice.say(l) } }
             self.reply = s.shown.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         brain.ask(b, system: Persona.system, prompt: ctx, text: { piece in DispatchQueue.main.async { guard me == self.turn else { return }; let lines = s.feed(piece); doIt(); speakUp(lines) } }, done: { bad in
@@ -262,7 +305,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
                     again ? self.say("I lost that one. Say it again?") : self.think(t, note: note, again: true)
                 }
                 else if all.isEmpty { self.say("Done.") }
-                else if !self.speak || !self.voice.speaking { self.finishedTalking() }
+                else if !self.talks || !self.voice.speaking { self.finishedTalking() }
             }
         })
     }
@@ -309,6 +352,11 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     func build(_ month: String) async -> IncomeReport {
         var lines: [IncomeLine] = []
         for b in (try? store.businesses()) ?? [] {
+            #if !os(macOS)
+            if b.source != "typed" {   // files and links are read on the Mac
+                lines.append(macReport.flatMap { $0.month == month ? $0.lines.first { $0.business.id == b.id } : nil } ?? .init(business: b, cents: nil, working: "This one is read on your Mac.")); continue
+            }
+            #endif
             switch b.source {
             case "csv":
                 do { let t = try String(contentsOfFile: b.ref, encoding: .utf8), r = Income.sumCSV(t, column: b.metric, month: month); lines.append(.init(business: b, cents: r.cents, working: r.working)) }
@@ -353,12 +401,14 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
 
     // MARK: Calendar
     func refreshCalendar() {
+        #if os(macOS)
         guard source != .none else { meetings = []; calendarAt = nil; calendarProblem = nil; return }
         let s = source, a = Day(Date()).adding(-7).start(), b = Day(Date()).adding(15).start()
         Task {
             do { let m = try await cal.fetch(s, from: a, to: b); guard s == source else { return }; meetings = m; calendarAt = Date(); calendarProblem = nil }
             catch { calendarProblem = error.localizedDescription }
         }
+        #endif
     }
 
     // MARK: Hours
@@ -374,6 +424,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var openHour: (Day, Int, String?)? { missingHour(ask: false) }
 
     // MARK: The clock
+    #if os(macOS)
     private var idle: Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
     private var typingNow: Bool { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 15 }
     private func pulse(_ s: Double) {
@@ -393,15 +444,29 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
             pending = .hour(h.0, h.1, h.2); aloud = true; come(Persona.askHour(h.1, guess: h.2, seed: h.1), card: .hour(h.0, h.1))
         }
     }
+    #else
+    private func pulse(_ s: Double) {
+        let was = Day(now); now = Date()
+        if Day(now) != was { try? store.rollOver(); viewDay = today; workOutIncome(today.month) }
+        morningIfNew()
+    }
+    #endif
     /// He comes out on his own.
     private func come(_ t: String, card c: Card, mood m: Mood = .speaking) {
+        #if os(macOS)
         leave?.cancel(); heard = ""; reply = ""; problem = nil; card = c; uninvited = true; out = true; openPanel(); ears.stop()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { if self.out { self.say(t, mood: m) } }
+        #else
+        heard = ""; reply = t; problem = nil; card = c; store.said("guy", t)   // on a phone he writes it. Nobody wants a pocket that talks.
+        #endif
     }
     func morningIfNew() {
-        guard !out, !locked, store.get("morning") != today.description, Calendar.current.component(.hour, from: now) >= 4, idle < 60 else { return }
+        guard !out, !locked, store.get("morning") != today.description, Calendar.current.component(.hour, from: now) >= 4 else { return }
+        #if os(macOS)
+        guard idle < 60 else { return }
+        #endif
         guard source == .none || calendarAt != nil || calendarProblem != nil else { return }   // wait for the calendar's first answer
-        store.set("morning", today.description); try? store.rollOver()
+        store.greeted(today); try? store.rollOver()
         let open = (try? store.openTasks()) ?? [], c = (try? store.callOut()) ?? nil
         let l = Persona.morning(now: now, meetings: meetings, connected: connected, open: open, avoiding: (try? store.avoiding()) ?? nil, callOut: c, lastWorkout: (try? store.workouts(from: today.start(), to: now))?.first)
         if let c { try? store.markCalledOut(c.id); pending = .reason(c.id) }

@@ -9,7 +9,7 @@ final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMous
 struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: Content) -> some View { content.id(guy.theme).environment(\.colorScheme, .dark) } }
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
-    var guy: Guy!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
+    var guy: Guy!, host: PhoneHost!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
     var testDir: String?, drive: Drive?
     let nW: CGFloat = 780, nH: CGFloat = 760, wW: CGFloat = 460, wH: CGFloat = 760
     private var notchBody: CGFloat = 220, grab: (NSPoint, NSPoint)?
@@ -17,6 +17,7 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
     func applicationDidFinishLaunching(_ n: Notification) {
         do { guy = Guy(store: try Store(path: try testDir.map { $0 + "/guy.db" } ?? Store.defaultPath())) }
         catch { let a = NSAlert(); a.messageText = "GUY can't open his memory."; a.informativeText = error.localizedDescription; a.runModal(); NSApp.terminate(nil); return }
+        host = PhoneHost(guy, test: testDir != nil)
         buildMenus(); buildNotch(); buildWidget()
         guy.openPanel = { [weak self] in self?.showNotch() }; guy.closePanel = { [weak self] in self?.hideNotch() }
         guy.openSettings = { [weak self] in self?.settings() }; guy.pointerInside = { [weak self] in self?.inside(self!.notch, self!.notchGlass) ?? false }
@@ -30,7 +31,7 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
         if let t = testDir { drive = Drive(self, t); drive?.watch() }
         guy.begin()
     }
-    func applicationWillTerminate(_ n: Notification) { guy?.end() }
+    func applicationWillTerminate(_ n: Notification) { host?.end(); guy?.end() }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { guy.summon(); return false }
 
     private func panel(_ w: CGFloat, _ h: CGFloat) -> FloatPanel {
@@ -112,7 +113,7 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
         NSApp.mainMenu = m
         let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); s.button?.image = NSImage(systemSymbolName: "circle.hexagongrid.circle", accessibilityDescription: "GUY"); let sm = NSMenu(); sm.delegate = self; s.menu = sm; menu = s
     }
-    @objc func settings() { if guy.out { guy.dismiss() }; Win.show("settings", "GUY settings", SettingsView(guy: guy)) }
+    @objc func settings() { if guy.out { guy.dismiss() }; Win.show("settings", "GUY settings", SettingsView(guy: guy, host: host)) }
     @objc func call() { guy.summon() }
     @objc func flipTop() { onTop.toggle(); widgetLevel(); widget.orderFrontRegardless() }
     @objc func flipWidget() { widget.isVisible ? widget.orderOut(nil) : widget.orderFrontRegardless() }

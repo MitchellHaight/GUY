@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>GUY pairing</string><key>CFBundleURLSchemes</key><array><string>guy</string></array></dict></array>
+<key>NSBonjourServices</key><array><string>_guy._tcp</string></array>
+</dict></plist>

@@ -4,6 +4,7 @@ import AppKit
 import GuyCore
 import SwiftUI
 
+#if os(macOS)
 /// The glass that lives on the desktop. One panel that turns into whatever the moment needs.
 struct WidgetView: View {
     @ObservedObject var guy: Guy; var height: (CGFloat) -> Void = { _ in }
@@ -27,6 +28,8 @@ struct WidgetView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height($0) }
     }
 }
+
+#endif
 
 struct NowPane: View {
     @ObservedObject var guy: Guy
@@ -57,10 +60,12 @@ struct TasksPane: View {
         let open = (try? guy.store.openTasks()) ?? [], done = (try? guy.store.doneTasks(on: guy.today)) ?? []
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) { Field(hint: "Add a task", text: $new, submit: add); Button(today ? "Today" : "No date") { today.toggle() }.buttonStyle(WordButton(color: today ? Look.cyan : Look.faint)).help("When new tasks are for") }
-            if open.isEmpty { Empty(title: "Nothing here yet.", hint: "Type one above, tell me, or bring your list over from Notes. I only read Notes, I never change it.") }
+            if open.isEmpty { Empty(title: "Nothing here yet.", hint: "Type one above, tell me, \(Device.mac ? "or bring your list over from Notes. I only read Notes, I never change it." : "or bring your list over from Notes on the Mac.")") }
             Tall(max: 330) { VStack(alignment: .leading, spacing: 0) { ForEach(open) { TaskRow(guy: guy, t: $0) }
                 if !done.isEmpty { Text("Done today").type(13, 600, Look.faint).padding(.top, 10); ForEach(done) { TaskRow(guy: guy, t: $0) } } } }
+            #if os(macOS)
             Button("Import from Notes") { NotesWindow.show(guy) }.buttonStyle(open.isEmpty ? AnyStyle(GlassButton()) : AnyStyle(WordButton()))
+            #endif
         }
     }
 }
@@ -70,7 +75,7 @@ struct Tall<C: View>: View {
     let max: CGFloat; @ViewBuilder let content: C; @State private var h: CGFloat = 0
     @Environment(\.still) var still
     var body: some View {
-        if still { content } else { ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h = $0 } }.scrollIndicators(h > max ? .automatic : .never).frame(height: min(max, h)) }
+        if still || !Device.mac { content } else { ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h = $0 } }.scrollIndicators(h > max ? .automatic : .never).frame(height: min(max, h)) }
     }
 }
 
@@ -82,7 +87,7 @@ struct DayPane: View {
         let hs = ([6, 22] + log.keys + ms.map { Calendar.current.component(.hour, from: $0.start) }), range = hs.min()!...hs.max()!
         VStack(alignment: .leading, spacing: 10) {
             HStack { Button("Earlier") { step(-1) }.buttonStyle(WordButton()); Spacer(); Text(Say.day(d, today: guy.today).capitalized).type(18, 330); Spacer(); Button("Later") { step(1) }.buttonStyle(WordButton()) }
-            Text(log.isEmpty ? (d > guy.today ? "What's booked." : "Nothing logged. Click an hour to write what you did.") : "\(log.count) hour\(log.count == 1 ? "" : "s") logged. Click one to change it.").type(13.5, 500, Look.soft)
+            Text(log.isEmpty ? (d > guy.today ? "What's booked." : "Nothing logged. \(Device.tap) an hour to write what you did.") : "\(log.count) hour\(log.count == 1 ? "" : "s") logged. \(Device.tap) one to change it.").type(13.5, 500, Look.soft)
             Tall(max: 380) { VStack(spacing: 0) { ForEach(Array(range), id: \.self) { h in row(d, h, log[h], ms.filter { $0.overlap(d.at(h), d.at(h).addingTimeInterval(3600)) > 0 }, nowH) } } }
         }.onChange(of: d) { edit = nil }
     }
@@ -215,8 +220,10 @@ struct BusinessForm: View {
         VStack(alignment: .leading, spacing: 13) {
             Field(hint: "Business or project name", text: $name, focusNow: true)
             Text("Where does its number live?").type(14, 500, Look.soft)
-            VStack(alignment: .leading, spacing: 0) { pick("typed", "I'll tell you as money comes in"); pick("csv", "A spreadsheet export (CSV)"); pick("url", "A web link that returns the number") }
+            VStack(alignment: .leading, spacing: 0) { pick("typed", "I'll tell you as money comes in"); if Device.mac { pick("csv", "A spreadsheet export (CSV)"); pick("url", "A web link that returns the number") } else { Text("A spreadsheet or a web link gets added on the Mac.").type(12.5, 500, Look.faint).padding(.top, 4) } }
+            #if os(macOS)
             if source == "csv" { HStack { Button(file.isEmpty ? "Choose the file" : "Change") { let p = NSOpenPanel(); p.allowedContentTypes = [.commaSeparatedText, .plainText]; NSApp.activate(); if p.runModal() == .OK { file = p.url?.path ?? "" } }.buttonStyle(GlassButton()); Text((file as NSString).lastPathComponent).type(13.5, 500, Look.soft).lineLimit(1) } }
+            #endif
             if source == "url" { Field(hint: "https link", text: $url); Field(hint: "Where the number sits, like data.total", text: $path); SecureField("", text: $key, prompt: Text("Key, if it needs one").foregroundStyle(Look.faint)).textFieldStyle(.plain).type(15); Text("The key goes in your Keychain, nowhere else.").type(12.5, 500, Look.faint) }
             HStack(spacing: 14) { Field(hint: source == "csv" ? "Money column, like Net" : "What you watch, like Net income", text: $metric); Picker("", selection: $cur) { ForEach(Array(Set(["USD", "EUR", "GBP", "CAD", "AUD", cur])).sorted(), id: \.self) { Text($0) } }.labelsHidden().frame(width: 76).accessibilityLabel("Currency") }
             if let b = bad { Text(b).type(13.5, 550, Look.amber) }
