@@ -86,6 +86,9 @@ func clock(_ d: Date) -> String { d.formatted(.dateTime.hour().minute()).replaci
         case .day: return (hours.isEmpty ? "No hours yet" : "\(hours.count) hour\(hours.count == 1 ? "" : "s")", hours.isEmpty ? "" : "logged today")
         case .fitness: return week.isEmpty ? ("No workouts", "this week") : (Say.minutes(week.reduce(0) { $0 + $1.minutes }), "moving this week")
         case .income: return (income ?? "No number", income == nil ? "" : "this month")
+        case .life:
+            let g = guy.pacing, late = g.filter { $0.1.slipping }
+            return g.isEmpty ? ("No goals", "") : late.isEmpty ? ("On track", "\(g.count) going") : ("\(late.count) slipping", late[0].0.title)
         }
     }
 }
@@ -93,7 +96,7 @@ func clock(_ d: Date) -> String { d.formatted(.dateTime.hour().minute()).replaci
 struct FullPane: View {
     @ObservedObject var guy: Guy
     var body: some View {
-        Group { switch guy.mode { case .now: NowPane(guy: guy); case .tasks: TasksPane(guy: guy); case .day: DayPane(guy: guy); case .fitness: FitnessPane(guy: guy); case .income: IncomePane(guy: guy) } }
+        Group { switch guy.mode { case .now: NowPane(guy: guy); case .tasks: TasksPane(guy: guy); case .day: DayPane(guy: guy); case .fitness: FitnessPane(guy: guy); case .income: IncomePane(guy: guy); case .life: LifePane(guy: guy) } }
             .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.09)), removal: .opacity.animation(.easeOut(duration: 0.08))))
     }
 }
@@ -164,7 +167,7 @@ struct CoreWidget: View {
     var body: some View {
         ZStack {
             HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 20) { ForEach(Array([WidgetMode.tasks, .day, .fitness, .income].enumerated()), id: \.element) { i, m in readout(m).frame(width: 158).padding(.leading, [26, 8, 8, 26][i]) } }.frame(width: 190, alignment: .leading)
+                VStack(alignment: .leading, spacing: 16) { ForEach(Array([WidgetMode.tasks, .day, .fitness, .income, .life].enumerated()), id: \.element) { i, m in readout(m).frame(width: 158).padding(.leading, [30, 12, 6, 12, 30][i]) } }.frame(width: 190, alignment: .leading)
                 if !now { hud("pane", 18) { pane.frame(width: 364, alignment: .leading).padding(18) } }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 18) {
@@ -186,6 +189,7 @@ struct CoreWidget: View {
                 hud("dial", d / 2) { dial(d) }
                 VStack(spacing: now ? 22 : 10) { readout(.fitness); readout(.income) }.frame(width: side)
             }
+            readout(.life).frame(width: w)
             if now {
                 hud("ahead") { ahead.frame(width: w - 32).padding(.horizontal, 16).padding(.vertical, 12) }
                 Notes(guy: guy)
@@ -217,6 +221,7 @@ struct CoreWidget: View {
         case .fitness:   // minutes for each day this week
             let days = weekDays, top = max(1, days.compactMap { $0 }.max() ?? 1)
             HStack(alignment: .bottom, spacing: 3) { ForEach(Array(days.enumerated()), id: \.offset) { Rectangle().fill(($0.element ?? 0) > 0 ? Look.cyan : Look.ink.opacity(0.17)).frame(height: ($0.element ?? 0) > 0 ? max(3, 14 * $0.element! / top) : 2) } }.frame(height: 14, alignment: .bottom).accessibilityHidden(true)
+        case .life: Blocks(k: guy.pacing.isEmpty ? [nil] : guy.pacing.prefix(8).map { $0.1.slipping ? Look.ember : $0.1.have >= $0.1.target ? Look.cyan : nil })
         case .income: MonthLine(points: money, days: Calendar.current.range(of: .day, in: .month, for: guy.now)?.count ?? 30, at: Calendar.current.component(.day, from: guy.now)).frame(height: 14)
         }
     }
@@ -443,7 +448,7 @@ struct HaloWidget: View {
                     }.frame(width: d * 0.56, height: d * 0.52).contentShape(Circle())
                 }.buttonStyle(.plain).help("Talk to GUY").accessibilityLabel("Talk to GUY")
             }.padding(now ? -4 : -2)
-            HStack(alignment: .top, spacing: 4) { ForEach(Array(WidgetMode.allCases.enumerated()), id: \.element) { i, m in gauge(m).padding(.top, now ? [0, 15, 20, 15, 0][i] : 0) } }.padding(.top, now ? -24 : -6)
+            HStack(alignment: .top, spacing: 4) { ForEach(Array(WidgetMode.allCases.enumerated()), id: \.element) { i, m in gauge(m).padding(.top, now ? [0, 13, 20, 20, 13, 0][i] : 0) } }.padding(.top, now ? -24 : -6)
             if now {
                 VStack(spacing: 10) { if let u = (f.cur ?? f.next)?.link, f.urgent == .now { Link(destination: u) { Text("Join the call").type(14.5, 600, Look.cyan).padding(.horizontal, 14).padding(.vertical, 5) } }; Notes(guy: guy, r: 24)
                     if let t = f.hot ?? f.due.first { TaskRow(guy: guy, t: t, full: false).fixedSize() } }.padding(.top, 4)
@@ -458,6 +463,7 @@ struct HaloWidget: View {
         case .day: let h = Calendar.current.component(.hour, from: guy.now); return h <= 6 ? 0 : min(1, Double(f.hours.filter { $0 >= 6 && $0 < h }.count) / Double(h - 6))
         case .fitness: return min(1, Double(Set(f.week.map { Day($0.start) }).count) / 7)
         case .income: return f.income == nil ? 0 : 1
+        case .life: let g = guy.pacing; return g.isEmpty ? 0 : g.reduce(0) { $0 + min(1, $1.1.have / $1.1.target) } / Double(g.count)
         }
     }
     private func gauge(_ m: WidgetMode) -> some View {
@@ -466,7 +472,7 @@ struct HaloWidget: View {
             VStack(spacing: 6) {
                 ZStack { Circle().stroke(Look.ink.opacity(0.26), lineWidth: 2); Circle().trim(from: 0, to: part(m)).stroke(hot ? Look.ember : Look.cyan, style: StrokeStyle(lineWidth: 2.4, lineCap: .round)).rotationEffect(.degrees(-90)).shadow(color: Look.cyan.opacity(0.8), radius: 5); Image(systemName: m.icon).font(.system(size: 16, weight: .light)).foregroundStyle(on ? Look.cyan : Look.ink) }.frame(width: 44, height: 44)
                 Text(m == .now ? "Now" : s.0).type(12.5, on ? 600 : 500, on ? Look.ink : Look.soft).lineLimit(1).minimumScaleFactor(0.8)
-            }.frame(width: (Span.w - 36) / 5).padding(.vertical, 5).contentShape(Rectangle())
+            }.frame(width: (Span.w - 40) / 6).padding(.vertical, 5).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("\(m.title), \(s.0) \(s.1)").accessibilityAddTraits(on ? .isSelected : [])
     }
 }

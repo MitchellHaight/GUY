@@ -20,9 +20,7 @@ struct WidgetView: View {
                 Button { guy.openSettings() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .light)).foregroundStyle(Look.soft).frame(width: 32, height: 32).contentShape(Rectangle()) }.buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
             }
             Tabs(mode: $guy.mode)
-            Group {
-                switch guy.mode { case .now: NowPane(guy: guy); case .tasks: TasksPane(guy: guy); case .day: DayPane(guy: guy); case .fitness: FitnessPane(guy: guy); case .income: IncomePane(guy: guy) }
-            }.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.09)), removal: .opacity.animation(.easeOut(duration: 0.08))))
+            FullPane(guy: guy)
         }
         .padding(.horizontal, 34).padding(.top, 28).padding(.bottom, 36).frame(width: Self.width, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
@@ -44,6 +42,8 @@ struct NowPane: View {
             else { Agenda(guy: guy, day: guy.today) }
             if let p = guy.calendarProblem, guy.connected { Text(p).type(13, 500, Look.amber).fixedSize(horizontal: false, vertical: true) }
             if let h = guy.openHour { Hair(color: Look.amber); HourAsk(guy: guy, day: h.0, hour: h.1, guess: h.2).id(h.1) }
+            if let l = guy.bodyLine { Text(l).type(14, 500, Look.soft).fixedSize(horizontal: false, vertical: true) }
+            ForEach(guy.billsDue.prefix(2)) { b in BillRow(guy: guy, b: b) }
             Hair()
             if due.isEmpty { Text(open.isEmpty ? "Your list is empty. Add something under Tasks, or tell me." : "Nothing due today. \(open.count) waiting under Tasks.").type(14.5, 500, Look.soft).fixedSize(horizontal: false, vertical: true) }
             VStack(alignment: .leading, spacing: 0) { ForEach(due.prefix(4)) { TaskRow(guy: guy, t: $0, full: false) }; if due.count > 4 { Text("and \(due.count - 4) more today").type(13, 500, Look.faint).padding(.top, 4) } }
@@ -85,21 +85,27 @@ struct DayPane: View {
     var body: some View {
         let d = guy.viewDay, log = Dictionary(uniqueKeysWithValues: ((try? guy.store.hours(d)) ?? []).map { ($0.hour, $0) })
         let ms = guy.meetings.filter { !$0.allDay && Day($0.start) == d }, nowH = d == guy.today ? Calendar.current.component(.hour, from: guy.now) : (d < guy.today ? 24 : -1)
+        let plan = (try? guy.store.plan(d)) ?? [], drafts = d > guy.today ? [] : (6..<max(6, min(23, nowH))).compactMap { h in log[h] == nil ? guy.guess(d, h).map { (h, $0) } : nil }
         let hs = ([6, 22] + log.keys + ms.map { Calendar.current.component(.hour, from: $0.start) }), range = hs.min()!...hs.max()!
         VStack(alignment: .leading, spacing: 10) {
             HStack { Button("Earlier") { step(-1) }.buttonStyle(WordButton()); Spacer(); Text(Say.day(d, today: guy.today).capitalized).type(18, 330); Spacer(); Button("Later") { step(1) }.buttonStyle(WordButton()) }
             Text(log.isEmpty ? (d > guy.today ? "What's booked." : "Nothing logged. \(Device.tap) an hour to write what you did.") : "\(log.count) hour\(log.count == 1 ? "" : "s") logged. \(Device.tap) one to change it.").type(13.5, 500, Look.soft)
-            Tall(max: 380, to: d == guy.today ? nowH : nil) { VStack(spacing: 0) { ForEach(Array(range), id: \.self) { h in row(d, h, log[h], ms.filter { $0.overlap(d.at(h), d.at(h).addingTimeInterval(3600)) > 0 }, nowH).id(h) } } }
+            HStack(spacing: 14) {
+                if d == guy.today { Button(plan.isEmpty ? "Plan my day" : "Plan it again") { guy.planDay() }.buttonStyle(WordButton(color: Look.cyan)) }
+                if drafts.count > 1 { Button("Keep all \(drafts.count) guesses") { guy.store.nextGroup(); for (h, g) in drafts { try? guy.store.logHour(d, h, g, origin: "confirmed") } }.buttonStyle(WordButton(color: Look.cyan)) }
+            }.padding(.vertical, -4)
+            Tall(max: 380, to: d == guy.today ? nowH : nil) { VStack(spacing: 0) { ForEach(Array(range), id: \.self) { h in row(d, h, log[h], ms.filter { $0.overlap(d.at(h), d.at(h).addingTimeInterval(3600)) > 0 }, plan.filter { Day($0.start) == d && Calendar.current.component(.hour, from: $0.start) == h }, nowH).id(h) } } }
         }.onChange(of: d) { edit = nil }
     }
     func step(_ n: Int) { guy.viewDay = guy.viewDay.adding(n) }
-    func row(_ d: Day, _ h: Int, _ e: HourEntry?, _ ms: [Meeting], _ nowH: Int) -> some View {
+    func row(_ d: Day, _ h: Int, _ e: HourEntry?, _ ms: [Meeting], _ ps: [Block], _ nowH: Int) -> some View {
         let past = h < nowH, g = past && e == nil && edit != h ? guy.guess(d, h) : nil
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(Say.hour(h)).type(12.5, h == nowH ? 700 : 500, h == nowH ? Look.amber : Look.faint).monospacedDigit().frame(width: 38, alignment: .trailing)
             Rectangle().fill(h == nowH ? Look.amber : e != nil ? Look.cyan : Look.line).frame(width: e != nil || h == nowH ? 1.6 : 0.8).padding(.vertical, -4)
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(ms) { m in Text(m.title + ", " + Say.time(m.start)).type(14, 600, Look.cyan).lineLimit(1) }
+                ForEach(ps) { p in Text("Plan: \(p.title), \(Say.time(p.start))").type(13.5, 500, Look.soft).lineLimit(1) }
                 if edit == h { Field(hint: "What did you do?", text: $text, submit: { try? guy.store.logHour(d, h, text, origin: "told"); edit = nil }, focusNow: true) }
                 else if let e { Text(e.text).type(14.5).fixedSize(horizontal: false, vertical: true) }
                 else if let g { HStack { Text("\(g)?").type(14, 500, Look.faint).lineLimit(1); Spacer(); Button("Yes") { try? guy.store.logHour(d, h, g, origin: "confirmed") }.buttonStyle(WordButton(color: Look.cyan)).padding(.vertical, -7) } }

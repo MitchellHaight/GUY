@@ -94,22 +94,23 @@ public final class Brain {
     public func shutDown() { q.sync { live?.terminate(); warm?.proc.terminate(); live = nil; warm = nil } }
 
     /// Streams a reply. `text` gets pieces as they arrive; `done` gets nil, or what went wrong in plain words.
-    public func ask(_ c: BrainChoice, system: String, prompt: String, text: @escaping (String) -> Void, done: @escaping (String?) -> Void) {
+    public func ask(_ c: BrainChoice, system: String, prompt: String, picture: Data? = nil, text: @escaping (String) -> Void, done: @escaping (String?) -> Void) {
         q.async { [self] in
             live?.terminate()
             switch c.kind {
-            case .ollama: Task { await Self.ollama(c, system, prompt, text, done) }
+            case .ollama: Task { await Self.ollama(c, system, prompt, picture, text, done) }
             case .claude:
                 var got = warm; warm = nil
                 if got == nil || got!.choice != c || !got!.proc.isRunning { got?.proc.terminate(); got = startClaude(c, system: system).map { (c, $0.0, $0.1, $0.2) } }
                 guard let w = got else { done("Claude Code wouldn't start."); return }
                 live = w.proc
-                let msg: [String: Any] = ["type": "user", "message": ["role": "user", "content": prompt]]
+                let msg: [String: Any] = ["type": "user", "message": ["role": "user", "content": picture.map { [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0.base64EncodedString()]], ["type": "text", "text": prompt]] as Any } ?? prompt]]
                 read(w.sink, w.proc, claude: true, text, done)
                 // A process that died while warming up would otherwise stop the whole app with SIGPIPE.
                 do { try w.input.write(contentsOf: try JSONSerialization.data(withJSONObject: msg) + Data("\n".utf8)); try w.input.close() } catch { w.proc.terminate() }
                 warm = startClaude(c, system: system).map { (c, $0.0, $0.1, $0.2) }   // ready for the next thing the owner says
             case .codex, .opencode:
+                if picture != nil { done("\(c.label) can't look at pictures from here."); return }
                 let p = Process(), o = Pipe(), s = Sink(); p.executableURL = URL(fileURLWithPath: c.path); p.currentDirectoryURL = Self.room()
                 let all = system + "\n\n" + prompt
                 p.arguments = c.kind == .codex ? ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", all] : ["run", "--format", "json", "--model", c.model, all]
@@ -144,9 +145,9 @@ public final class Brain {
         if j["type"] as? String == "item.completed", let i = j["item"] as? [String: Any], i["type"] as? String == "agent_message" { return i["text"] as? String }  // Codex
         return nil
     }
-    static func ollama(_ c: BrainChoice, _ system: String, _ prompt: String, _ text: (String) -> Void, _ done: (String?) -> Void) async {
+    static func ollama(_ c: BrainChoice, _ system: String, _ prompt: String, _ picture: Data?, _ text: (String) -> Void, _ done: (String?) -> Void) async {
         var r = URLRequest(url: URL(string: "http://127.0.0.1:11434/api/chat")!); r.httpMethod = "POST"; r.timeoutInterval = 120
-        r.httpBody = try? JSONSerialization.data(withJSONObject: ["model": c.model, "stream": true, "think": false, "messages": [["role": "system", "content": system], ["role": "user", "content": prompt]]] as [String: Any])
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["model": c.model, "stream": true, "think": false, "messages": [["role": "system", "content": system], ["role": "user", "content": picture.map { [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0.base64EncodedString()]], ["type": "text", "text": prompt]] as Any } ?? prompt]]] as [String: Any])
         do {
             let (b, resp) = try await URLSession.shared.bytes(for: r)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { done("Ollama couldn't run \(c.model)."); return }
@@ -164,6 +165,6 @@ public final class Brain {
     public func warmUp(_ c: BrainChoice?, system: String) { if c != nil { warm() } }
     public func cool() {}
     public func cancel() { hush() }
-    public func ask(_ c: BrainChoice, system: String, prompt: String, text: @escaping (String) -> Void, done: @escaping (String?) -> Void) { send(prompt, text, done) }
+    public func ask(_ c: BrainChoice, system: String, prompt: String, picture: Data? = nil, text: @escaping (String) -> Void, done: @escaping (String?) -> Void) { send(prompt, text, done) }
 }
 #endif

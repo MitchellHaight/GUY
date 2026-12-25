@@ -4,12 +4,12 @@ import AppKit
 import GuyCore
 import SwiftUI
 
-enum WidgetMode: String, CaseIterable { case now, tasks, day, fitness, income
-    var title: String { switch self { case .now: "Now"; case .tasks: "Tasks"; case .day: "Day"; case .fitness: "Fitness"; case .income: "Income" } }
+enum WidgetMode: String, CaseIterable { case now, tasks, day, fitness, income, life
+    var title: String { switch self { case .now: "Now"; case .tasks: "Tasks"; case .day: "Day"; case .fitness: "Fitness"; case .income: "Income"; case .life: "Goals" } }
 }
 /// What sits beside the orb when he's out of the notch.
-enum Card: Equatable { case none, morning, tasks, agenda(Day), income(String), fitness, hour(Day, Int) }
-enum Pending: Equatable { case none, hour(Day, Int, String?), reason(Int), income(String) }
+enum Card: Equatable { case none, morning, tasks, agenda(Day), income(String), fitness, hour(Day, Int), draft, life, seen, job(Int) }
+enum Pending: Equatable { case none, hour(Day, Int, String?), reason(Int), income(String), draft, dump, fill(Int, Date, Int) }
 enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var title: String { ["Only when I call", "Rarely", "Every hour"][rawValue] }
     var blurb: String { ["He stays put. Reminders you set yourself still come through.", "Meetings starting in 5 minutes and your own reminders. He asks about your hours when you call him, or on the widget.", "Everything in Rarely, plus he comes out to ask what you did each hour. He waits if you're typing or in a meeting."][rawValue] }
@@ -46,6 +46,12 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     @Published var keyTaken = false
     @Published var report: IncomeReport?   // the last month worked out, with its working
     @Published var voiceboxVoices: [String]?
+    @Published var draft: Draft?          // something he's put together, waiting for a yes
+    @Published var pop: Int?              // he came out on his own: was it worth it?
+    @Published var seen: Seen?            // what he was last asked to explain
+    @Published var following = false      // explaining whatever the pointer rests on
+    var hands: (Bool) -> Void = { _ in }, explain: () -> Void = {}, follow: (Bool) -> Void = { _ in }, showMemory: () -> Void = {}, command: (String) -> Bool = { _ in false }
+    var watchPage: ((String, String) -> Bool)?, handOff: ((String) -> Bool)?
     /// How far each floating piece has been moved from where it starts.
     @Published var spots: [String: CGSize] = (UserDefaults.standard.dictionary(forKey: "spots") as? [String: [Double]] ?? [:]).compactMapValues { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil }
     func keepSpots() { if Ears.fake { return }; d.set(spots.mapValues { [Double($0.width), Double($0.height)] }, forKey: "spots") }
@@ -53,7 +59,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     var openPanel: () -> Void = {}, closePanel: () -> Void = {}, openSettings: () -> Void = {}
     var pointerInside: () -> Bool = { false }
     private var beat: Timer?, leave: DispatchWorkItem?, askedMeetings = Set<String>(), askedHour = "", turn = 0, aloud = false
-    private var uninvited = false   // he came out on his own, so nobody has agreed to talk to him yet
+    private(set) var uninvited = false   // he came out on his own, so nobody has agreed to talk to him yet
     private var overhearing = false // the microphone reopened after a reply, so this may be other people talking
     #if os(macOS)
     var locked = ((CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Int) == 1
@@ -183,12 +189,12 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     func type() { typing = true; overhearing = false; ears.stop(); mood = .idle; leave?.cancel() }
     func hush() { turn += 1; voice.stop(); brain.cancel() }
     func dismiss() {
-        hush(); leave?.cancel(); out = false; typing = false; mood = .idle; pending = .none; heard = ""; closePanel()
+        hush(); leave?.cancel(); out = false; typing = false; mood = .idle; pending = .none; heard = ""; pop = nil; closePanel()
         ears.rest(wake: wakeOn)
         DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in if self?.out == false { self?.brain.cool() } }
     }
-    private func quiet() { if case .none = card, reply.isEmpty { dismiss() } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(6) } }
-    private func leaveSoon(_ s: Double) {
+    func quiet() { if case .none = card, reply.isEmpty { dismiss() } else { mood = .idle; ears.rest(wake: wakeOn); leaveSoon(6) } }
+    func leaveSoon(_ s: Double) {
         leave?.cancel()
         let w = DispatchWorkItem { [weak self] in guard let self, self.out, !self.typing, self.mood == .idle || self.mood == .listening && self.heard.isEmpty else { return }
             self.pointerInside() ? self.leaveSoon(3) : self.dismiss() }
@@ -201,7 +207,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         store.said("guy", t); mood = m
         if talks { ears.muted = true; voice.say(t) } else { finishedTalking() }
     }
-    private func finishedTalking() {
+    func finishedTalking() {
         guard out, mood != .thinking else { return }
         // Stay open for a comeback, without needing the wake phrase again.
         if typing { mood = .idle; return }
@@ -212,9 +218,10 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     }
     func take(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }
-        turn += 1; now = Date(); ears.stop(); uninvited = false; heard = t; reply = ""; problem = nil; leave?.cancel(); voice.stop(); store.said("me", t)
+        turn += 1; now = Date(); ears.stop(); uninvited = false; pop = nil; store.nextGroup(); heard = t; reply = ""; problem = nil; leave?.cancel(); voice.stop(); store.said("me", t)
         let open = (try? store.openTasks()) ?? [], i = Quick.parse(t, open: open, now: now)
         if settle(t, i) { return }
+        if i == nil, command(t) { return }   // hands-free: something to do on the Mac itself
         guard let i else { think(t); return }
         do {
             switch i {
@@ -239,6 +246,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
                 say("\(Say.distance(m, metric: metric)) in \(Say.minutes(min)). \(Say.pace(minutes: min, meters: m, metric: metric).map { "That's \($0). " } ?? "")Logged. How did it feel?")
             case .dismiss: dismiss()
             case .yes, .no: think(t)
+            default: newer(i, t)
             }
         } catch { say("That didn't save. \(error.localizedDescription)") }
     }
@@ -253,6 +261,19 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         do {
             switch p {
             case .none: return false
+            case .draft:
+                if i == .yes { keepDraft(); return true }
+                if i == .no { draft = nil; pending = .none; card = .none; say("Scrapped. Nothing's changed."); return true }
+                if i != nil { pending = .none; return false }
+                think(t, note: "On screen is a list waiting for approval, not saved yet: \(draft?.words ?? ""). If this asks for a change to it, write the whole corrected list again with \(draft?.isPlan == true ? "plan_day" : "propose"). If it's about something else, just answer."); return true
+            case .dump:
+                pending = .none; if i == .no || i == .dismiss { return false }
+                think(t, note: "\(Persona.name) is thinking out loud to empty their head. Sort everything that needs doing into tasks with propose: short titles, a date only if one was said or is obvious, steps only where one thing has several parts. Skip what's already on the list. Then one sentence, and ask if the list is right."); return true
+            case .fill(let id, let at, let mins):
+                pending = .none
+                if i == .yes, let x = try store.task(id) { try store.setPlan(today, (store.plan(today).filter { $0.end <= at || $0.start >= at.addingTimeInterval(Double(mins) * 60) } + [Block(start: at, minutes: min(mins, 60), task: id, title: x.title)]).sorted { $0.start < $1.start }); mode = .day; say("Good. \(x.title), \(at <= now.addingTimeInterval(300) ? "now" : "at \(Say.time(at))"). It's in the plan."); return true }
+                if i == .no { say("Fair enough. Have the hour."); return true }
+                return false
             case .hour(let day, let h, let g):
                 if i == .yes, let g { try store.logHour(day, h, g, origin: "confirmed"); pending = .none; card = .hour(day, h); say("Logged."); return true }
                 if i == .no || i == .yes { pending = .hour(day, h, nil); aloud = true; say("What was it, then?"); return true }
@@ -264,7 +285,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
             case .reason(let id):
                 if i != nil || asks { if i != .yes && i != .no { pending = .none; return false } }
                 try store.explain(id, t); pending = .none
-                think(t, note: "\(Persona.name) is answering your question about why task id \(id) keeps slipping. The app has already saved the reason, so don't use explain_task.")
+                think(t, note: "\(Persona.name) is answering your question about why task id \(id) keeps slipping. The app has already saved the reason, so don't use explain_task. If it's still worth doing, break it up with set_steps and say only the first step, one that can be started right now.")
                 return true
             case .income(let m):
                 if i == .yes { pending = .none; confirmIncome(m, aloud: true); return true }
@@ -276,7 +297,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     }
 
     // MARK: Thinking
-    private func think(_ t: String, note: String? = nil, again: Bool = false) {
+    func think(_ t: String, note: String? = nil, picture: Data? = nil, quietly: Bool = false, again: Bool = false) {
         guard let b = brainNow else {
             #if os(macOS)
             say(looking ? "Give me a second. I'm still waking up." : "I haven't got a brain to think with. Sign in to Claude Code, then have a look in settings."); return
@@ -286,16 +307,16 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         }
         mood = .thinking; let me = turn
         let from = today.adding(-14).start()
-        let ctx = Persona.context(now: now, meetings: meetings, calendar: connected, open: (try? store.openTasks()) ?? [], hours: (try? store.hours(today)) ?? [], workouts: (try? store.workouts(from: from, to: now)) ?? [], report: report?.month == today.month ? report : nil, confirmed: (try? store.confirmed(today.month)) ?? [], facts: (try? store.facts()) ?? [], talk: ((try? store.recentTalk(13, since: now.addingTimeInterval(-5400))) ?? []).dropLast(), metric: metric, said: t) + (overhearing ? "\n(You heard this in the room just after your last reply. If it plainly wasn't meant for you, such as people talking to each other, half a phone call or the TV, write only <<{\"do\":\"ignore\"}>> and no words. If it could be for you, answer it.)" : "") + (note.map { "\n(\($0))" } ?? "")
+        let ctx = Persona.context(now: now, meetings: meetings, calendar: connected, open: (try? store.openTasks()) ?? [], hours: (try? store.hours(today)) ?? [], workouts: (try? store.workouts(from: from, to: now)) ?? [], report: report?.month == today.month ? report : nil, confirmed: (try? store.confirmed(today.month)) ?? [], facts: (try? store.facts()) ?? [], talk: ((try? store.recentTalk(13, since: now.addingTimeInterval(-5400))) ?? []).dropLast(), metric: metric, extra: extra, said: t) + (overhearing ? "\n(You heard this in the room just after your last reply. If it plainly wasn't meant for you, such as people talking to each other, half a phone call or the TV, write only <<{\"do\":\"ignore\"}>> and no words. If it could be for you, answer it.)" : "") + (note.map { "\n(\($0))" } ?? "")
         var s = ReplyStream(), began = false, all = "", failed = 0
         // Changes happen the moment they arrive, before he says they're done, so cutting him off can't lose one.
         var notForHim = false, did = 0
-        let doIt = { [weak self] in if s.actions.contains(where: { $0["do"] as? String == "ignore" }) { notForHim = true; _ = s.takeActions() }; did += s.actions.count; failed += self?.act(s.takeActions()) ?? 0 }
+        let doIt = { [weak self] in if s.actions.contains(where: { $0["do"] as? String == "ignore" }) { notForHim = true; _ = s.takeActions() }; if quietly { _ = s.takeActions(); return }; did += s.actions.count; failed += self?.act(s.takeActions()) ?? 0 }
         let speakUp: ([String]) -> Void = { [weak self] lines in guard let self else { return }
             for l in lines { all += (all.isEmpty ? "" : " ") + l; if !began { began = true; self.mood = .speaking }; if self.talks { self.ears.muted = true; self.voice.say(l) } }
             self.reply = s.shown.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        brain.ask(b, system: Persona.system, prompt: ctx, text: { piece in DispatchQueue.main.async { guard me == self.turn else { return }; let lines = s.feed(piece); doIt(); speakUp(lines) } }, done: { bad in
+        brain.ask(b, system: Persona.system, prompt: ctx, picture: picture, text: { piece in DispatchQueue.main.async { guard me == self.turn else { return }; let lines = s.feed(piece); doIt(); speakUp(lines) } }, done: { bad in
             DispatchQueue.main.async {
                 guard me == self.turn else { return }
                 speakUp(s.finish()); doIt()
@@ -305,7 +326,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
                 else if let bad, all.isEmpty { self.problem = bad; self.mood = .speaking; self.say("My brain's not answering. \(b.label) said no.") }
                 else if notForHim { self.dismiss() }
                 else if all.isEmpty, did == 0 {   // nothing said and nothing changed: never call that done
-                    again ? self.say("I lost that one. Say it again?") : self.think(t, note: note, again: true)
+                    again ? self.say("I lost that one. Say it again?") : self.think(t, note: note, picture: picture, quietly: quietly, again: true)
                 }
                 else if all.isEmpty { self.say("Done.") }
                 else if !self.talks || !self.voice.speaking { self.finishedTalking() }
@@ -313,7 +334,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         })
     }
     /// Carries out what the model asked for, checking each one first. Returns how many didn't work.
-    private func act(_ l: [[String: Any]]) -> Int {
+    func act(_ l: [[String: Any]]) -> Int {
         var failed = 0
         for a in l {
             func s(_ k: String) -> String? { (a[k] as? String).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }
@@ -340,9 +361,9 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
                     }
                 case "add_income":
                     if let b = try store.businesses().first(where: { $0.name.lowercased() == s("business")?.lowercased() && $0.source == "typed" }), let d = Day(s("day") ?? today.description), let c = (a["amount"] as? NSNumber).flatMap({ Income.cents($0.stringValue) }) ?? s("amount").flatMap(Income.cents) { try store.addIncome(b.id, d, cents: c); ok = true; workOutIncome(d.month) }
-                case "remember": if let t = s("text") { try store.remember(t); ok = true }
+                case "remember": if let t = s("text") { try store.remember(t, about: s("about")); ok = true }
                 case "show": if let v = s("view").flatMap({ WidgetMode(rawValue: $0) }) { mode = v; ok = true }
-                default: break
+                default: ok = try newer(a)
                 }
                 if !ok { failed += 1 }
             } catch { failed += 1 }
@@ -408,7 +429,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         guard source != .none else { meetings = []; calendarAt = nil; calendarProblem = nil; return }
         let s = source, a = Day(Date()).adding(-7).start(), b = Day(Date()).adding(15).start()
         Task {
-            do { let m = try await cal.fetch(s, from: a, to: b); guard s == source else { return }; meetings = m; calendarAt = Date(); calendarProblem = nil }
+            do { let m = try await cal.fetch(s, from: a, to: b); guard s == source else { return }; let was = calendarAt == nil ? [] : meetings; meetings = m; calendarAt = Date(); calendarProblem = nil; freed(was) }
             catch { calendarProblem = error.localizedDescription }
         }
         #endif
@@ -428,8 +449,8 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
 
     // MARK: The clock
     #if os(macOS)
-    private var idle: Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
-    private var typingNow: Bool { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 15 }
+    var idle: Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
+    var typingNow: Bool { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 15 }
     private func pulse(_ s: Double) {
         let was = Day(now); now = Date()
         if watchApps, idle < 120, let a = NSWorkspace.shared.frontmostApplication?.localizedName, a != "loginwindow" { try? store.addUse(a, from: now.addingTimeInterval(-s), to: now) }
@@ -440,11 +461,12 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         if let r = (try? store.dueReminders(now: now))?.first { come(Persona.pick(["You asked me to remind you. \(r.title).", "\(r.title). Now."], today.d), card: .tasks); return }
         guard pushy != .silent, idle < 300 else { return }
         if let m = Meeting.next(meetings, now: now), m.start.timeIntervalSince(now) <= 300, askedMeetings.insert(m.id).inserted {
-            come("\(m.title) \(Say.gap(m.start.timeIntervalSince(now))).\(m.link != nil ? " The link's on the card." : "")", card: .agenda(today)); return
+            if store.welcome("meeting") { come(brief(m) + (m.link != nil ? " The link's on the card." : ""), card: .agenda(today), kind: "meeting"); return }
         }
+        if evening() { return }
         let minute = Calendar.current.component(.minute, from: now)
-        if pushy == .hourly, minute < 20, !typingNow, Meeting.current(meetings, now: now) == nil, let h = missingHour() {
-            pending = .hour(h.0, h.1, h.2); aloud = true; come(Persona.askHour(h.1, guess: h.2, seed: h.1), card: .hour(h.0, h.1))
+        if pushy == .hourly, store.welcome("hour"), minute < 20, !typingNow, Meeting.current(meetings, now: now) == nil, let h = missingHour() {
+            pending = .hour(h.0, h.1, h.2); aloud = true; come(Persona.askHour(h.1, guess: h.2, seed: h.1), card: .hour(h.0, h.1), kind: "hour")
         }
     }
     #else
@@ -455,7 +477,8 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
     }
     #endif
     /// He comes out on his own.
-    private func come(_ t: String, card c: Card, mood m: Mood = .speaking) {
+    func come(_ t: String, card c: Card, mood m: Mood = .speaking, kind: String? = nil) {
+        pop = kind.map { store.popped($0) }
         #if os(macOS)
         leave?.cancel(); heard = ""; reply = ""; problem = nil; card = c; uninvited = true; out = true; openPanel(); ears.stop()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { if self.out { self.say(t, mood: m) } }
@@ -471,7 +494,7 @@ enum Pushy: Int, CaseIterable { case silent, rare, hourly
         guard source == .none || calendarAt != nil || calendarProblem != nil else { return }   // wait for the calendar's first answer
         store.greeted(today); try? store.rollOver()
         let open = (try? store.openTasks()) ?? [], c = (try? store.callOut()) ?? nil
-        let l = Persona.morning(now: now, meetings: meetings, connected: connected, open: open, avoiding: (try? store.avoiding()) ?? nil, callOut: c, lastWorkout: (try? store.workouts(from: today.start(), to: now))?.first)
+        let l = Persona.morning(now: now, meetings: meetings, connected: connected, open: open, avoiding: (try? store.avoiding()) ?? nil, callOut: c, lastWorkout: (try? store.workouts(from: today.start(), to: now))?.first) + alsoThisMorning
         if let c { try? store.markCalledOut(c.id); pending = .reason(c.id) }
         come(l.joined(separator: " "), card: .morning, mood: c == nil ? .speaking : .pushing)
     }

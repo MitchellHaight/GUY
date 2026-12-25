@@ -25,7 +25,7 @@ struct NotchView: View {
                 .offset(y: here || still ? 0 : -26).opacity(here || still ? 1 : 0)   // he resolves out of the notch, no bounce
                 .onTapGesture { guy.hotkeyPressed() }.accessibilityLabel("GUY, \(status)").accessibilityAddTraits(.isButton)
             VStack(alignment: .leading, spacing: 10) {
-                HStack { Text(status).type(13, 600, tone); Spacer()
+                HStack { Text(status).type(13, 600, tone); Spacer(); Worth(guy: guy).padding(.trailing, 10)
                     Button(guy.typing ? "Talk" : "Type") { guy.typing ? guy.listen() : guy.type() }.buttonStyle(WordButton()).padding(.vertical, -7)
                     Button("Done") { guy.dismiss() }.buttonStyle(WordButton()).padding(.vertical, -7).padding(.leading, 10) }
                 Text(line).font(Look.font(line.count > 130 ? 18 : line.count > 70 ? 21 : 26, line.count > 70 ? 320 : 260))
@@ -48,7 +48,7 @@ struct NotchView: View {
         OrbView(mood: guy.mood, level: { [guy] in guy.mood == .listening ? guy.ears.level : guy.voice.level }).frame(width: s, height: s).contentShape(Circle()).onTapGesture { guy.hotkeyPressed() }.accessibilityLabel("GUY, \(status)").accessibilityAddTraits(.isButton)
     }
     private var controls: some View {
-        HStack(spacing: 14) { Button(guy.typing ? "Talk" : "Type") { guy.typing ? guy.listen() : guy.type() }.buttonStyle(WordButton()).padding(.vertical, -5); Button("Done") { guy.dismiss() }.buttonStyle(WordButton()).padding(.vertical, -5) }
+        HStack(spacing: 14) { Worth(guy: guy); Button(guy.typing ? "Talk" : "Type") { guy.typing ? guy.listen() : guy.type() }.buttonStyle(WordButton()).padding(.vertical, -5); Button("Done") { guy.dismiss() }.buttonStyle(WordButton()).padding(.vertical, -5) }
     }
     private func words(_ big: CGFloat, _ align: TextAlignment = .leading) -> some View {
         Text(line).font(Look.font(line.count > 130 ? big * 0.68 : line.count > 70 ? big * 0.8 : big, 300)).foregroundStyle(guy.reply.isEmpty && guy.mood != .idle && !guy.heard.isEmpty ? Look.soft : Look.ink).multilineTextAlignment(align).lineSpacing(Look.theme == .street ? -6 : 3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -111,6 +111,10 @@ struct NotchView: View {
         case .hour(let d, let h): HourAsk(guy: guy, day: d, hour: h, guess: { if case .hour(_, _, let g) = guy.pending { return g }; return nil }(), spoken: !guy.reply.isEmpty)
         case .income(let m): if let r = guy.report, r.month == m { Working(guy: guy, report: r) }
         case .fitness: WeekLine(guy: guy)
+        case .draft: DraftCard(guy: guy)
+        case .life: LifeLines(guy: guy)
+        case .seen: SeenCard(guy: guy)
+        case .job(let i): JobCard(guy: guy, id: i)
         }
     }
     func tasks(_ n: Int) -> some View {

@@ -3,6 +3,7 @@ import Foundation
 /// Things GUY can answer straight from the owner's data, with no model and no wait.
 public enum Intent: Equatable {
     case next, agenda(Day), tasks, avoiding, income(String), show(String), yes, no, dismiss
+    case undo, dump, plan, wrap, goals, bills, memory, explain, more, follow(Bool), handsFree(Bool)
     case addTask(String, Day?, Date?), finished(Int), logHour(Int, String), run(meters: Double, minutes: Double)
 }
 
@@ -59,6 +60,18 @@ public enum Quick {
         if m(q, #"^(yes|yeah|yep|yup|correct|right|that's right|sounds right|confirm|confirmed|do it|sure|ok|okay)( please| that's right| that's correct)?$"#) != nil { return .yes }
         if m(q, #"^(no|nope|nah|wrong|not right|that's wrong)$"#) != nil { return .no }
         if m(q, #"^(never ?mind|dismiss|go away|stop|that's all|that's it|thanks|thank you|bye|good ?night|close)( guy| man| bro)?$"#) != nil { return .dismiss }
+        if m(q, #"^(undo|undo (that|it|the last one|your last change)|take (that|it) back|put (that|it) back|scratch that|reverse that)( please)?$"#) != nil { return .undo }
+        if m(q, #"^(?:(?:let me |i need (?:to|a) |start a |do a |can i )?brain ?dump(?: something)?|let me (?:dump|ramble|think out loud)|get (?:this|it all) out of my head)$"#) != nil { return .dump }
+        if m(q, #"^(?:(?:can you |let's |help me )?(?:re)?plan (?:out )?(?:my|the|today|my whole) ?(?:day|afternoon|evening|morning|today)?|what's (?:my|the) plan(?: for today| today)?|show (?:me )?(?:my|the) plan)$"#) != nil { return .plan }
+        if m(q, #"^(?:(?:let's |do (?:the |my )?)?(?:evening |daily )?wrap ?-?up(?: (?:the|my) day)?|wrap up (?:the|my) day|how did (?:today|i) (?:go|do)(?: today)?|how was (?:my|today))$"#) != nil { return .wrap }
+        if m(q, #"^(?:(?:show|show me|what are|how are|how's|check) )?(?:my |the )?(?:goals|habits|goals and habits)(?: (?:going|looking|doing))?$"#) != nil { return .goals }
+        if m(q, #"^(?:(?:show|show me|what are|what's|which) )?(?:my |the )?(?:bills|renewals|bills and renewals)(?: (?:are )?(?:due|coming up))?$"#) != nil { return .bills }
+        if m(q, #"^(?:what do you (?:remember|know)(?: about me)?|(?:show|show me|open) (?:your|my) memory)$"#) != nil { return .memory }
+        if m(q, #"^(?:what(?:'s| is|s) (?:this|that)(?: (?:thing|on (?:my|the) screen|here|mean|error|chart))?|what (?:am i looking at|does (?:this|that|it) (?:mean|do|say))|explain (?:this|that|it|what i'm looking at|what this is|my screen|what's on my screen)(?: to me)?|help me understand (?:this|that))$"#) != nil { return .explain }
+        if m(q, #"^(?:explain (?:things )?as i go|keep explaining|explain (?:everything|as we go))$"#) != nil { return .follow(true) }
+        if m(q, #"^(?:stop explaining|that's enough explaining|quit explaining)$"#) != nil { return .follow(false) }
+        if let g = m(q, #"^(?:turn )?hands[- ]?free(?: mode)? (on|off)$|^turn (on|off) hands[- ]?free(?: mode)?$|^(?:go )?hands[- ]?free$"#) { return .handsFree(g[1] != "off" && g[2] != "off") }
+        if m(q, #"^(more|tell me more|go on|want more|more please|keep going)$"#) != nil { return .more }
         if m(q, #"^(so )?(what's|whats|what is|what do i have) (up )?next( on (my|the) (calendar|schedule))?( today)?$|^(what's|when's|when is|what is) my next (meeting|call|event)$"#) != nil { return .next }
         if let g = m(q, #"^(?:what's|whats|what is|show me|show|read me) (?:on )?(?:my )?(?:calendar|schedule|day|agenda|meetings)(?: look like)?(?: for| on)?(?: (today|tomorrow|\w+day))?$|^what do i have (?:on )?(today|tomorrow|\w+day)$"#) {
             let w = g[1].isEmpty ? g[2] : g[1]

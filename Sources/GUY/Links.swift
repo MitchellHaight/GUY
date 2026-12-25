@@ -45,7 +45,7 @@ final class HotKey {
             guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { throw DBError(description: "Calendar access is off. Turn GUY on under System Settings, Privacy & Security, Calendars.") }
             return ek.events(matching: ek.predicateForEvents(withStart: a, end: b, calendars: nil)).filter { e in
                 e.status != .canceled && e.attendees?.first { $0.isCurrentUser }?.participantStatus != .declined
-            }.map { Meeting(id: $0.calendarItemIdentifier + "\($0.startDate.timeIntervalSince1970)", title: $0.title ?? "Untitled event", start: $0.startDate, end: $0.endDate, allDay: $0.isAllDay, place: $0.location, link: $0.url) }.sorted { $0.start < $1.start }
+            }.map { Meeting(id: $0.calendarItemIdentifier + "\($0.startDate.timeIntervalSince1970)", title: $0.title ?? "Untitled event", start: $0.startDate, end: $0.endDate, allDay: $0.isAllDay, place: $0.location, link: $0.url, people: $0.attendees?.filter { !$0.isCurrentUser && $0.participantType != .room && $0.participantType != .resource }.map { $0.name ?? $0.url.absoluteString.replacingOccurrences(of: "mailto:", with: "") }) }.sorted { $0.start < $1.start }
         case .google:
             let cals = try await get("users/me/calendarList", [URLQueryItem(name: "maxResults", value: "250")])
             let ids = ((try JSONSerialization.jsonObject(with: cals) as? [String: Any])?["items"] as? [[String: Any]] ?? []).filter { $0["selected"] as? Bool == true || $0["primary"] as? Bool == true }.compactMap { $0["id"] as? String }

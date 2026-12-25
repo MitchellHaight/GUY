@@ -88,8 +88,7 @@ struct PhoneView: View {
         switch guy.mood { case .listening: "Listening"; case .thinking: "Thinking"; case .speaking: "Speaking"; case .pushing: "Straight up"; case .idle: guy.out ? "Tap to answer" : words.isEmpty ? "Tap to talk" : "GUY" }
     }
     @ViewBuilder private var pane: some View {
-        Group { switch guy.mode { case .now: NowPane(guy: guy); case .tasks: TasksPane(guy: guy); case .day: DayPane(guy: guy); case .fitness: FitnessPane(guy: guy); case .income: IncomePane(guy: guy) } }
-            .transition(.opacity)
+        FullPane(guy: guy)
     }
     private var ask: some View {
         HStack(spacing: 12) {

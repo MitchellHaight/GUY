@@ -47,6 +47,7 @@ struct TaskRow: View {
                         if let d = due { Text(d).type(12.5, 500, Look.faint) }
                     }
                 }
+                if t.done == nil { let l = (try? guy.store.steps(t.id)) ?? []; if !l.isEmpty { StepList(guy: guy, l: l, full: full) } }
             }
             Spacer(minLength: 0)
             if full, t.done == nil {

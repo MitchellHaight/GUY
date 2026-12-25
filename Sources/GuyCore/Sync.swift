@@ -13,7 +13,7 @@ public struct Snapshot: Codable, Equatable { public var tables: [String: Table],
 
 extension Store {
     /// Parents before children. Talk stays on the device it happened on.
-    static let shared = ["tasks", "pushes", "reasons", "callouts", "hours", "workouts", "sets", "businesses", "income", "months", "facts"]
+    static let shared = ["tasks", "pushes", "reasons", "callouts", "hours", "workouts", "sets", "businesses", "income", "months", "facts", "steps", "plan", "goals", "marks", "bills", "nights"]
     private func columns(_ t: String) throws -> [String] { try db.rows("PRAGMA table_info(\(t))").sorted { $0.i("cid") < $1.i("cid") }.map { $0.s("name") } }
 
     // MARK: The Mac's side

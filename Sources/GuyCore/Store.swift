@@ -31,6 +31,7 @@ public struct ConfirmedMonth: Equatable { public let month: String; public let c
 /// Every change the owner can make, by name. The phone sends the Mac a name and values, never SQL.
 public enum Change: String, CaseIterable {
     case addTask, setDone, rename, drop, push, due, explain, calledOut, logHour, clearHour, addWorkout, addSet, deleteWorkout, addBusiness, archiveBusiness, addIncome, deleteIncome, confirmMonth, remember, forget, greeted
+    case fixFact, addStep, stepDone, clearSteps, addPlan, clearPlan, addGoal, dropGoal, mark, addBill, billDue, dropBill, night
     var sql: String {
         switch self {
         case .addTask: "INSERT INTO tasks(id,title,due,created,source,source_id,remind) VALUES(?,?,?,?,?,?,?)"
@@ -51,8 +52,21 @@ public enum Change: String, CaseIterable {
         case .addIncome: "INSERT INTO income(id,business,day,cents,note) VALUES(?,?,?,?,?)"
         case .deleteIncome: "DELETE FROM income WHERE id=?"
         case .confirmMonth: "INSERT INTO months VALUES(?,?,?,?,?) ON CONFLICT(month,currency) DO UPDATE SET cents=excluded.cents, work=excluded.work, at=excluded.at WHERE excluded.at>=months.at"
-        case .remember: "INSERT OR IGNORE INTO facts(at,text) VALUES(?,?)"
+        case .remember: "INSERT OR IGNORE INTO facts(at,text,about) VALUES(?,?,?)"
         case .forget: "DELETE FROM facts WHERE text=?"
+        case .fixFact: "UPDATE OR IGNORE facts SET text=?, about=? WHERE id=?"
+        case .addStep: "INSERT INTO steps(id,task,title) VALUES(?,?,?)"
+        case .stepDone: "UPDATE steps SET done=? WHERE id=?"
+        case .clearSteps: "DELETE FROM steps WHERE task=?"
+        case .addPlan: "INSERT INTO plan(id,day,start,minutes,task,title) VALUES(?,?,?,?,?,?)"
+        case .clearPlan: "DELETE FROM plan WHERE day=?"
+        case .addGoal: "INSERT INTO goals(id,title,per,target,unit,due,auto,created) VALUES(?,?,?,?,?,?,?,?)"
+        case .dropGoal: "UPDATE goals SET archived=? WHERE id=?"
+        case .mark: "INSERT INTO marks VALUES(?,?,?) ON CONFLICT(goal,day) DO UPDATE SET amount=amount+excluded.amount"
+        case .addBill: "INSERT INTO bills(id,title,cents,currency,due,every,warn,day) VALUES(?,?,?,?,?,?,?,?)"
+        case .billDue: "UPDATE bills SET due=? WHERE id=?"
+        case .dropBill: "UPDATE bills SET archived=? WHERE id=?"
+        case .night: "INSERT INTO nights VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET minutes=coalesce(excluded.minutes,minutes), pulse=coalesce(excluded.pulse,pulse)"
         case .greeted: "INSERT INTO kv VALUES('morning',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v"
         }
     }
@@ -92,19 +106,24 @@ public final class Store {
             "CREATE TABLE IF NOT EXISTS outbox(n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, change TEXT NOT NULL, args TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS applied(id TEXT PRIMARY KEY, at REAL NOT NULL)",
         ] { try db.run(s) }
+        try grow(); nextGroup()
     }
+    /// Changes made together carry the same number.
+    var group = 1, kept = Date.distantPast
     /// Makes one change. On the phone it goes in the outbox in the same breath, so neither can happen without the other.
-    @discardableResult private func put(_ c: Change, _ a: [Bindable]) throws -> Int64 {
+    @discardableResult func put(_ c: Change, _ a: [Bindable]) throws -> Int64 {
         var id: Int64 = 0
         try db.transaction {
+            let was = journal ? [] : try before(c, a)
             id = try db.run(c.sql, a)
+            if !journal { try keep(c, was, new: id) }
             if journal { try db.run("INSERT INTO outbox(id,change,args) VALUES(?,?,?)", [UUID().uuidString, c.rawValue, String(decoding: try JSONEncoder().encode(a.map(\.val)), as: UTF8.self)]) }
         }
         return id
     }
     private func write(_ c: Change, _ a: [Bindable]) throws { try put(c, a); changed() }
     /// Rows made on the phone carry an id the Mac won't hand out itself. In time order, so lists keep their order.
-    private var newID: Int? { journal ? Int(Date().timeIntervalSince1970 - 1_760_000_000) * 1000 + .random(in: 0..<1000) : nil }
+    var newID: Int? { journal ? Int(Date().timeIntervalSince1970 - 1_760_000_000) * 1000 + .random(in: 0..<1000) : nil }
 
     // MARK: Small saved values
     public func greeted(_ day: Day) { _ = try? put(.greeted, [day.description]) }
@@ -280,7 +299,7 @@ public final class Store {
     public func recentTalk(_ n: Int, since: Date) throws -> [(who: String, text: String)] {
         try db.rows("SELECT who,text FROM talk WHERE at>=? ORDER BY id DESC LIMIT ?", [since, n]).reversed().map { ($0.s("who"), $0.s("text")) }
     }
-    public func remember(_ t: String) throws { try write(.remember, [Date(), t]) }
+    public func remember(_ t: String, about: String? = nil) throws { try write(.remember, [Date(), t, about]) }
     public func forget(_ t: String) throws { try write(.forget, [t]) }
-    public func facts() throws -> [String] { try db.rows("SELECT text FROM facts ORDER BY id").map { $0.s("text") } }
+    public func facts() throws -> [String] { try db.rows("SELECT text,about FROM facts ORDER BY id").map { ($0.sOpt("about").map { "\($0): " } ?? "") + $0.s("text") } }
 }

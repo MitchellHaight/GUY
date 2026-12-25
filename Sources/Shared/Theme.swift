@@ -66,7 +66,7 @@ enum Look {
         }
     }
 }
-extension WidgetMode { var icon: String { switch self { case .now: "location.north"; case .tasks: "checklist"; case .day: "calendar.day.timeline.left"; case .fitness: "figure.run"; case .income: "chart.line.uptrend.xyaxis" } } }
+extension WidgetMode { var icon: String { switch self { case .now: "location.north"; case .tasks: "checklist"; case .day: "calendar.day.timeline.left"; case .fitness: "figure.run"; case .income: "chart.line.uptrend.xyaxis"; case .life: "target" } } }
 extension View {
     /// Big words glow a little, the way they do on a waveguide.
     func type(_ s: CGFloat, _ w: CGFloat = 500, _ c: Color = Look.ink) -> some View { font(Look.font(s, w)).foregroundStyle(c).shadow(color: w < 350 && Look.glow ? Look.cyan.opacity(0.45) : .clear, radius: w < 350 && Look.glow ? 7 : 0) }
