@@ -16,6 +16,7 @@ Read `PLAN.md` for the design and the rules. This file is the state of things.
 - Actions from the brain run as they arrive, before the words. They used to run at the end, and cutting GUY off lost a task he'd said he'd saved.
 - Apple's recogniser needs `AssetInventory.reserve` first. When asked to finish early it sometimes returns only a full stop, so `Ears.heard` keeps the words it had.
 - `-key NO` settings arrive as text, so read them with `d.bool`, never `as? Bool`.
+- Looks: `Sources/Shared/Theme.swift` holds colour, type, controls and frame marks; `Faces.swift` holds the four instruments. `GUY --snapshots <folder>` draws every screen, `-theme arc` just one look. A widget covered by another window draws nothing on purpose; send `seen` to a `--test` copy to check.
 - The orb draws on its own display link and stops when hidden. MTKView's own clock kept running for a window nobody could see.
 - GUY does nothing while the screen is locked. Reminders wait for the unlock.
 - Signing is ad hoc, so macOS may ask for permissions again after a rebuild. `GUY_SIGN="certificate name" ./build.sh` uses a real certificate.

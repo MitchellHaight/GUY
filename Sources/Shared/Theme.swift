@@ -1,140 +1,152 @@
-import CoreText
 import SwiftUI
 
 extension Color {
     init(_ h: UInt32, _ a: Double = 1) { self.init(.sRGB, red: Double(h >> 16 & 255) / 255, green: Double(h >> 8 & 255) / 255, blue: Double(h & 255) / 255, opacity: a) }
 }
 
-/// Each theme is its own world: who GUY is, what he's made of, how he talks on the page and how things move.
+/// Four pairs of glasses. All of them are light over the real world: no solid panels, no characters, nothing that bounces.
 enum Theme: String, CaseIterable, Identifiable {
-    case big, fight, eye, ink, glass
+    case arc, flight, gold, mind
     var id: String { rawValue }
-    var title: String { switch self { case .big: "Big Guy"; case .fight: "Fight Night"; case .eye: "Magic Eye"; case .ink: "Ink"; case .glass: "Glass" } }
+    var title: String { switch self { case .arc: "Arc"; case .flight: "Flight"; case .gold: "Gold"; case .mind: "Mind" } }
     var blurb: String {
         switch self {
-        case .big: "A soft felt creature who watches you work."
-        case .fight: "Your cornerman, printed on a boxing poster."
-        case .eye: "A glowing valve from an old British radio. The light closes as he talks."
-        case .ink: "A drop of ink with a mind of its own, on quiet paper."
-        case .glass: "The first one, close to Clatt."
+        case .arc: "Reactor rings in ice blue, set at different depths."
+        case .flight: "A pilot's head-up display. The horizon carries his voice."
+        case .gold: "The view from inside the suit. The lens opens as he talks."
+        case .mind: "A globe of light and circuitry. His voice runs through it."
         }
     }
-    /// Light worlds need dark system controls, and the other way round.
-    var light: Bool { self == .big || self == .fight || self == .ink }
 }
 
 enum Look {
-    static var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .big
-    static func bar(_ on: Bool) -> Color { theme == .fight ? (on ? ember : ink) : on ? cyan : cyan.opacity(0.42) }
+    static var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .arc
+    private static func c(_ arc: UInt32, _ flight: UInt32, _ gold: UInt32, _ mind: UInt32) -> Color {
+        switch theme { case .arc: Color(arc); case .flight: Color(flight); case .gold: Color(gold); case .mind: Color(mind) }
+    }
+    static var ink: Color { c(0xEAFBFF, 0xD2FFD9, 0xFFF4E0, 0xF4F6FF) }
+    static var soft: Color { ink.opacity(0.84) }
+    static var faint: Color { ink.opacity(0.70) }
+    static var line: Color { ink.opacity(0.24) }
+    /// The thing to press, and good news.
+    static var cyan: Color { c(0x74E1FF, 0x80FF97, 0xFFC765, 0xB3C6FF) }
+    /// Effort, now, careful.
+    static var amber: Color { c(0xFFC884, 0xFFD970, 0xFFE3AE, 0xFFD3A1) }
+    /// When he's pushing.
+    static var ember: Color { c(0xFF8A78, 0xFF9A7E, 0xFF8168, 0xFF93A0) }
+    /// What the glasses dim behind the words, so they read over anything.
+    static var veil: Color { c(0x03101A, 0x020E08, 0x120A03, 0x070914) }
+    static let dim = 0.70
+    static var radius: CGFloat { switch theme { case .arc: 56; case .flight: 10; case .gold: 22; case .mind: 46 } }
+    static func bar(_ on: Bool) -> Color { on ? cyan : cyan.opacity(0.42) }
     /// Borrow another theme for a moment, to draw a preview of it.
     static func with<R>(_ t: Theme, _ f: () -> R) -> R { let was = theme; theme = t; defer { theme = was }; return f() }
-    private static func c(_ big: UInt32, _ fight: UInt32, _ eye: UInt32, _ ink: UInt32, _ glass: UInt32, _ a: Double = 1) -> Color {
-        switch theme { case .big: Color(big, a); case .fight: Color(fight, a); case .eye: Color(eye, a); case .ink: Color(ink, a); case .glass: Color(glass, a) }
-    }
-    static var ink: Color { c(0x10254A, 0x1B1033, 0xFBEBCB, 0x141E38, 0xF6FCFA) }
-    static var soft: Color { ink.opacity(theme.light ? 0.86 : 0.82) }
-    static var faint: Color { ink.opacity(theme.light ? 0.74 : 0.66) }
-    static var line: Color { ink.opacity(theme == .fight ? 0.9 : theme.light ? 0.22 : 0.2) }
-    /// The thing to press, and good news.
-    static var cyan: Color { c(0x0A49C4, 0x1A1FA8, 0x86F5B4, 0x24478F, 0x86E6F5) }
-    /// Effort, now, careful.
-    static var amber: Color { c(0x8A3F00, 0x7A1450, 0xFFC25E, 0x7A4B00, 0xFFBE6B) }
-    /// When he's pushing.
-    static var ember: Color { c(0xB42300, 0xA80022, 0xFF8E70, 0xB5281A, 0xFF8A66) }
 
-    private static let base: CTFontDescriptor? = {
-        guard let u = Bundle.main.url(forResource: "Urbanist", withExtension: "woff2") ?? dev("Urbanist.woff2"), let d = try? Data(contentsOf: u) else { return nil }
-        return (CTFontManagerCreateFontDescriptorsFromData(d as CFData) as? [CTFontDescriptor])?.first
-    }()
-    /// Running from the source folder, without the app bundle around it.
-    static func dev(_ n: String) -> URL? {
-        let u = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources/\(n)").standardizedFileURL
-        return FileManager.default.fileExists(atPath: u.path) ? u : nil
-    }
-    /// Sizes and weights are written for Urbanist; each theme answers with its own type. Under 350 means display.
+    /// Under 350 means display. Each theme answers with its own type.
     static func font(_ s: CGFloat, _ w: CGFloat = 500) -> Font {
         let show = w < 350
         switch theme {
-        case .big: return .system(size: show ? s * 0.98 : s * 0.97, weight: show ? .heavy : w >= 600 ? .bold : .semibold, design: .rounded)
-        case .fight: return .custom(show ? "Futura-CondensedExtraBold" : w >= 600 ? "AvenirNextCondensed-Heavy" : "AvenirNextCondensed-DemiBold", fixedSize: show ? s * 1.12 : s * 1.1)
-        case .eye: return .custom(show ? "GillSans" : w >= 550 ? "GillSans-SemiBold" : "GillSans", fixedSize: show ? s * 1.08 : s * 1.1)
-        case .ink: return .custom(show ? "HiraMinProN-W3" : w >= 600 ? "HiraMinProN-W6" : "HiraMaruProN-W4", fixedSize: show ? s * 0.96 : s * 0.9)
-        case .glass:
-            guard let b = base else { return .system(size: s, weight: show ? .light : .medium) }
-            return Font(CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithVariation(b, 2003265652 as CFNumber, w), s, nil))
+        case .arc: return .custom(show ? (s >= 24 ? "HelveticaNeue-Thin" : "HelveticaNeue-Light") : w >= 600 ? "HelveticaNeue-Medium" : "HelveticaNeue", fixedSize: show ? s : s * 0.96)
+        case .flight: return .custom("DINAlternate-Bold", fixedSize: show ? s * 0.98 : s)
+        case .gold: return show ? .custom("AvenirNext-Regular", fixedSize: s * 0.96) : .custom(w >= 600 ? "AvenirNext-DemiBold" : "AvenirNext-Medium", fixedSize: s * 0.98)
+        case .mind: return .system(size: show ? s * 0.86 : s * 0.92, weight: show ? .light : w >= 600 ? .semibold : .regular).width(show ? .expanded : .standard)
         }
     }
 }
 extension View {
-    func type(_ s: CGFloat, _ w: CGFloat = 500, _ c: Color = Look.ink) -> some View { font(Look.font(s, w)).foregroundStyle(c).padding(.vertical, Look.theme == .ink ? 1.5 : 0) }   // Hiragino sits tight; give it air
+    /// Big words glow a little, the way they do on a waveguide.
+    func type(_ s: CGFloat, _ w: CGFloat = 500, _ c: Color = Look.ink) -> some View { font(Look.font(s, w)).foregroundStyle(c).shadow(color: w < 350 ? Look.cyan.opacity(0.45) : .clear, radius: w < 350 ? 7 : 0) }
+}
+
+// MARK: The frame around each view: a few marks that place it in space, never a box
+
+enum Frame {
+    /// How softly the dimming fades out, and the area it covers. There is no edge to see.
+    static let feather: CGFloat = 9
+    static func veil(_ r: CGRect, docked: Bool) -> CGRect { let i = min(9, r.width / 4, r.height / 4); return CGRect(x: r.minX + i, y: r.minY + (docked ? -80 : i), width: r.width - 2 * i, height: r.height - (docked ? i - 80 : 2 * i)) }
+    static func bit(_ p: CGMutablePath, _ pts: [(CGFloat, CGFloat)]) { p.move(to: .init(x: pts[0].0, y: pts[0].1)); for q in pts.dropFirst() { p.addLine(to: .init(x: q.0, y: q.1)) } }
+    /// Fine lines and bright marks for a view of this size, y pointing down. Docked ones hang from the top edge.
+    static func paths(_ r: CGRect, docked: Bool) -> (fine: CGPath, bright: CGPath) {
+        let f = CGMutablePath(), b = CGMutablePath(), l = r.minX, R = r.maxX, t = r.minY, B = r.maxY, mid = r.midX, h = r.height
+        switch Look.theme {
+        case .arc:   // the curve of a visor, left and right
+            let m: CGFloat = 13, top = docked ? t + 34 : t + 46, low = B - 46, bow: CGFloat = 9
+            for s in [CGFloat(1), -1] { let x = s > 0 ? l + m : R - m
+                f.move(to: .init(x: x + s * bow, y: top)); f.addQuadCurve(to: .init(x: x + s * bow, y: low), control: .init(x: x - s * bow * 0.6, y: (top + low) / 2))
+                b.move(to: .init(x: x + s * bow, y: low)); b.addQuadCurve(to: .init(x: x + s * 46, y: B - m), control: .init(x: x + s * (bow + 5), y: B - m - 3))
+                f.move(to: .init(x: x + s * 46, y: B - m)); f.addLine(to: .init(x: x + s * min(150, r.width * 0.3), y: B - m))
+                if !docked { b.move(to: .init(x: x + s * bow, y: top)); b.addQuadCurve(to: .init(x: x + s * 46, y: t + m), control: .init(x: x + s * (bow + 5), y: t + m + 3)) }
+                for i in 0..<5 { let y = (top + low) / 2 + CGFloat(i - 2) * 7; bit(f, [(x + s * 2.5, y), (x + s * (i == 2 ? 10 : 6.5), y)]) } }
+            for i in -3...3 { bit(f, [(mid + CGFloat(i) * 7, B - m - (i == 0 ? 5 : 2.5)), (mid + CGFloat(i) * 7, B - m)]) }
+        case .flight:   // corner marks and an altitude tape
+            let m: CGFloat = 12, k: CGFloat = 18
+            for s in [CGFloat(1), -1] { let x = s > 0 ? l + m : R - m; bit(b, [(x, B - m - k), (x, B - m), (x + s * k, B - m)]); if !docked { bit(b, [(x, t + m + k), (x, t + m), (x + s * k, t + m)]) } }
+            var y = docked ? t + 30 : t + 50, i = 0; while y < B - m - k - 14 { let n: CGFloat = i % 5 == 0 ? 8 : 4; bit(f, [(l + m, y), (l + m + n, y)]); bit(f, [(R - m, y), (R - m - n, y)]); y += 11; i += 1 }
+            bit(b, [(mid - 7, B - m), (mid, B - m - 7), (mid + 7, B - m)]); bit(f, [(mid - 60, B - m), (mid - 13, B - m)]); bit(f, [(mid + 13, B - m), (mid + 60, B - m)])
+        case .gold:   // armour edges: one long cut corner, doubled where it matters
+            let m: CGFloat = 11, c: CGFloat = min(34, h * 0.2), s: CGFloat = 12
+            if docked { bit(f, [(l + m, t), (l + m, B - m - s), (l + m + s, B - m), (R - m - c, B - m), (R - m, B - m - c), (R - m, t)]) }
+            else { bit(f, [(l + m + s, t + m), (R - m - s, t + m), (R - m, t + m + s), (R - m, B - m - c), (R - m - c, B - m), (l + m + s, B - m), (l + m, B - m - s), (l + m, t + m + s), (l + m + s, t + m)]); bit(b, [(l + m, t + m + s + 26), (l + m, t + m + s), (l + m + s, t + m), (l + m + s + 26, t + m)]) }
+            bit(b, [(R - m, B - m - c - 46), (R - m, B - m - c), (R - m - c, B - m), (R - m - c - 90, B - m)]); bit(f, [(R - m - 5, B - m - c - 30), (R - m - 5, B - m - c - 2), (R - m - c - 2, B - m - 5), (R - m - c - 60, B - m - 5)])
+        case .mind:   // two rows of scan points under it, thinning out to the sides
+            for (row, y) in [(0, B - 15), (1, B - 10)] as [(Int, CGFloat)] { for i in -40...40 { let x = mid + CGFloat(i) * 6.2 + CGFloat(row) * 3.1, d = abs(x - mid) / (r.width * 0.42); if d < 1, row == 0 || d < 0.6 { (d < 0.3 ? b : f).addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5)) } } }
+        }
+        return (f, b)
+    }
+}
+/// The same frame and dimming in SwiftUI, for the phone and for pictures.
+struct Pane: View {
+    var docked = false
+    var body: some View {
+        Canvas { c, s in
+            let r = CGRect(origin: .zero, size: s), f = Frame.paths(r, docked: docked), shape = Path(roundedRect: Frame.veil(r, docked: docked), cornerRadius: Look.radius, style: .continuous)
+            c.drawLayer { l in l.addFilter(.blur(radius: Frame.feather)); l.opacity = Look.dim; l.fill(shape, with: .color(Look.veil)) }
+            let g = Look.theme == .mind
+            c.drawLayer { l in l.addFilter(.shadow(color: Look.cyan.opacity(0.7), radius: 4))
+                if g { l.fill(Path(f.fine), with: .color(Look.cyan.opacity(0.5))); l.fill(Path(f.bright), with: .color(Look.cyan)) } else { l.stroke(Path(f.fine), with: .color(Look.cyan.opacity(0.45)), lineWidth: 0.9); l.stroke(Path(f.bright), with: .color(Look.cyan), lineWidth: 1.5) } }
+        }
+    }
 }
 
 // MARK: The parts every theme makes its own way
 
-/// A brush stroke: uneven, fat in the middle of its travel, dry at the end.
-struct Brush: Shape {
-    var seed: Double = 1
-    func path(in r: CGRect) -> Path {
-        var p = Path(); let n = 26
-        func e(_ i: Int, _ up: Bool) -> CGPoint {
-            let x = Double(i) / Double(n), k = pow(sin(.pi * min(1, x * 1.06 + 0.05)), 0.45), j = sin(x * 19 + seed) * 0.13 + sin(x * 47 + seed * 3) * 0.08 * x
-            return CGPoint(x: r.minX + x * r.width, y: r.midY + (up ? -1 : 1) * r.height / 2 * max(0.1, k * (1 - x * 0.45) + j) + sin(x * 3 + seed) * r.height * 0.15)
-        }
-        p.move(to: e(0, true)); for i in 1...n { p.addLine(to: e(i, true)) }; for i in (0...n).reversed() { p.addLine(to: e(i, false)) }; p.closeSubpath(); return p
-    }
+struct Cut: Shape {   // armour: opposite corners sliced off
+    var c: CGFloat = 8
+    func path(in r: CGRect) -> Path { Path { p in p.addLines([.init(x: r.minX + c, y: r.minY), .init(x: r.maxX, y: r.minY), .init(x: r.maxX, y: r.maxY - c), .init(x: r.maxX - c, y: r.maxY), .init(x: r.minX, y: r.maxY), .init(x: r.minX, y: r.minY + c)]); p.closeSubpath() } }
+}
+struct Brackets: Shape {
+    var k: CGFloat = 6
+    func path(in r: CGRect) -> Path { Path { p in for (x, s) in [(r.minX, k), (r.maxX, -k)] { p.addLines([.init(x: x + s, y: r.minY), .init(x: x, y: r.minY), .init(x: x, y: r.maxY), .init(x: x + s, y: r.maxY)]) } } }
 }
 struct Hair: View {
     var color = Look.cyan
     var body: some View {
         switch Look.theme {
-        case .big: Capsule().fill(Look.ink.opacity(0.10)).frame(height: 4)
-        case .fight: VStack(spacing: 2) { Rectangle().fill(Look.ink).frame(height: 3); Rectangle().fill(Look.ink).frame(height: 1) }
-        case .eye: VStack(spacing: 0) { Rectangle().fill(.black.opacity(0.45)).frame(height: 1); Rectangle().fill(Look.ink.opacity(0.22)).frame(height: 1) }
-        case .ink: Brush(seed: 4).fill(Look.ink.opacity(0.5)).frame(height: 2.2)
-        case .glass: LinearGradient(colors: [color.opacity(0.8), Look.line, Look.line.opacity(0.3)], startPoint: .leading, endPoint: .trailing).frame(height: 0.8)
+        case .arc: LinearGradient(colors: [color.opacity(0.9), color.opacity(0.35), color.opacity(0)], startPoint: .leading, endPoint: .trailing).frame(height: 1)
+        case .flight: HStack(spacing: 5) { Rectangle().fill(color.opacity(0.8)).frame(width: 14, height: 1.2); Rectangle().fill(color.opacity(0.28)).frame(height: 1.2); Rectangle().fill(color.opacity(0.8)).frame(width: 14, height: 1.2) }
+        case .gold: Canvas { c, s in var p = Path(); p.move(to: .init(x: 0, y: 5.5)); p.addLine(to: .init(x: 44, y: 5.5)); p.addLine(to: .init(x: 49, y: 0.5)); p.addLine(to: .init(x: s.width, y: 0.5)); c.stroke(p, with: .linearGradient(Gradient(colors: [color, color.opacity(0.25)]), startPoint: .zero, endPoint: .init(x: s.width, y: 0)), lineWidth: 1) }.frame(height: 6)
+        case .mind: Canvas { c, s in var x: CGFloat = 0.75; while x < s.width { c.fill(Path(ellipseIn: CGRect(x: x - 0.7, y: 0.3, width: 1.4, height: 1.4)), with: .color(color.opacity(0.85 - 0.65 * x / s.width))); x += 6 } }.frame(height: 2)
         }
     }
 }
 /// The line under something you type into.
 struct Underline: View {
     var on: Bool
-    var body: some View {
-        switch Look.theme {
-        case .big: Capsule().fill(on ? Look.cyan : Look.ink.opacity(0.25)).frame(height: 3)
-        case .fight: Rectangle().fill(on ? Look.ember : Look.ink).frame(height: on ? 3 : 2)
-        case .eye: Rectangle().fill(on ? Look.cyan : Look.ink.opacity(0.4)).frame(height: 1).shadow(color: on ? Look.cyan : .clear, radius: 4)
-        case .ink: Brush(seed: 9).fill(on ? Look.ember : Look.ink.opacity(0.6)).frame(height: on ? 3 : 2)
-        case .glass: Rectangle().fill(on ? Look.cyan : Look.line).frame(height: 1)
-        }
-    }
+    var body: some View { Rectangle().fill(on ? Look.cyan : Look.ink.opacity(0.32)).frame(height: on ? 1.4 : 1).shadow(color: on ? Look.cyan : .clear, radius: 4) }
 }
-/// The main button.
+/// The main button. A lit one is the thing to press; a plain one is just an outline.
 struct GlassButton: ButtonStyle {
     var tint = Look.ink
     func makeBody(configuration c: Configuration) -> some View {
-        let down = c.isPressed, main = tint != Look.ink
+        let down = c.isPressed, main = tint != Look.ink, dark = Look.veil
         return Group {
             switch Look.theme {
-            case .big:   // a chunky key that really goes down
-                c.label.type(14.5, 650, main ? .white : Look.ink).padding(.horizontal, 17).frame(minHeight: 34)
-                    .background(Capsule().fill(main ? tint : .white)).offset(y: down ? 3 : 0)
-                    .background(Capsule().fill((main ? tint : Look.ink).opacity(main ? 1 : 0.28)).overlay(Capsule().fill(.black.opacity(main ? 0.35 : 0))).offset(y: 4))
-                    .padding(.bottom, 4)
-            case .fight:
-                c.label.type(15.5, 650, main ? Color(0xFFD63A) : Look.ink).padding(.horizontal, 15).frame(minHeight: 32)
-                    .background(Rectangle().fill(main ? Look.ink : .clear)).overlay(Rectangle().strokeBorder(Look.ink, lineWidth: 2.5)).offset(x: down ? 2 : 0, y: down ? 2 : 0)
-            case .eye:   // a bakelite push button with a lit legend
-                c.label.type(14, 550, main ? tint : Look.ink).shadow(color: main ? tint.opacity(0.7) : .clear, radius: 5).padding(.horizontal, 16).frame(minHeight: 32)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(LinearGradient(colors: down ? [Color(0x1C0709), Color(0x34100F)] : [Color(0x6E2A25), Color(0x3A1213)], startPoint: .top, endPoint: .bottom)))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(LinearGradient(colors: [.white.opacity(down ? 0.05 : 0.35), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            case .ink:   // the seal
-                c.label.type(14, 650, main ? Color(0xF4F7F3) : Look.ink).padding(.horizontal, 14).frame(minHeight: 32)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(main ? Look.ember : .clear)).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(main ? Look.ember : Look.ink.opacity(0.75), lineWidth: 1.2)).opacity(down ? 0.75 : 1).rotationEffect(.degrees(main ? -0.8 : 0))
-            case .glass:
-                c.label.type(14, 550, tint).padding(.horizontal, 15).frame(minHeight: 32)
-                    .background(Capsule().fill(.white.opacity(down ? 0.2 : 0.07))).overlay(Capsule().strokeBorder(tint.opacity(0.85), lineWidth: 1.1)).overlay(Capsule().inset(by: 2.5).strokeBorder(tint.opacity(0.2), lineWidth: 0.8)).scaleEffect(down ? 0.97 : 1)
+            case .arc: c.label.type(14, 600, tint).padding(.horizontal, 17).frame(minHeight: 32).background(Capsule().fill(tint.opacity(down ? 0.34 : main ? 0.18 : 0.06))).overlay(Capsule().inset(by: 0.5).stroke(tint.opacity(main ? 1 : 0.55), lineWidth: 1)).shadow(color: main ? tint.opacity(0.35) : .clear, radius: 7)
+            case .flight: c.label.type(14, 600, tint).padding(.horizontal, 14).frame(minHeight: 30).background(tint.opacity(down ? 0.34 : main ? 0.16 : 0)).overlay(Brackets().stroke(tint, lineWidth: 1.5))
+            case .gold: c.label.type(14, 600, main ? dark : tint).padding(.horizontal, 17).frame(minHeight: 32).background(Cut().fill(main ? tint.opacity(down ? 0.75 : 1) : tint.opacity(down ? 0.24 : 0.07))).overlay(Cut().stroke(tint.opacity(main ? 1 : 0.6), lineWidth: 1))
+            case .mind: c.label.type(14, 600, main ? dark : tint).padding(.horizontal, 17).frame(minHeight: 32).background(Capsule().fill(main ? Look.ink.opacity(down ? 0.75 : 0.94) : tint.opacity(down ? 0.30 : 0.15)))
             }
-        }.contentShape(Rectangle()).animation(.easeOut(duration: 0.1), value: down)
+        }.contentShape(Rectangle()).animation(.easeOut(duration: 0.12), value: down)
     }
 }
 struct WordButton: ButtonStyle {
@@ -145,95 +157,46 @@ struct WordButton: ButtonStyle {
 struct Tick: View {
     var done = false, hot = false
     var body: some View {
-        let edge = hot ? Look.ember : Look.soft
+        let edge = hot ? Look.ember : Look.ink.opacity(0.75), w: CGFloat = hot ? 1.9 : 1.2
         ZStack {
             switch Look.theme {
-            case .big: Circle().fill(.white).overlay(Circle().strokeBorder(hot ? Look.ember : Look.ink.opacity(0.55), lineWidth: 2.4)); if done { Circle().fill(Look.cyan).padding(4) }
-            case .fight: Rectangle().strokeBorder(hot ? Look.ember : Look.ink, lineWidth: hot ? 4 : 2.4); if done { Path { p in p.move(to: .init(x: 3, y: 3)); p.addLine(to: .init(x: 14, y: 14)); p.move(to: .init(x: 14, y: 3)); p.addLine(to: .init(x: 3, y: 14)) }.stroke(Look.ink, lineWidth: 3) }
-            case .eye: Circle().fill(.black.opacity(0.55)).overlay(Circle().strokeBorder(Color(0xC79A58), lineWidth: 1.6)); Circle().fill(done ? Look.cyan : hot ? Look.ember : Look.ink.opacity(0.14)).padding(4.5).shadow(color: done ? Look.cyan : hot ? Look.ember : .clear, radius: 4)
-            case .ink: Circle().trim(from: 0.06, to: 0.95).stroke(edge, style: .init(lineWidth: hot ? 2.4 : 1.7, lineCap: .round)).rotationEffect(.degrees(-70)).padding(1); if done { RoundedRectangle(cornerRadius: 2).fill(Look.ember).padding(3.5).rotationEffect(.degrees(-6)) }
-            case .glass: Circle().strokeBorder(edge, lineWidth: 1.2); if done { Circle().fill(Look.cyan).padding(3.5) }
+            case .arc: Circle().trim(from: hot ? 0 : 0.06, to: hot ? 1 : 0.94).stroke(edge, lineWidth: w).rotationEffect(.degrees(-90)).padding(1); if done || hot { Circle().fill(done ? Look.cyan : edge).padding(done ? 4.5 : 6) }
+            case .flight: Brackets(k: 4).stroke(edge, lineWidth: w + 0.2).padding(1); if done { Rectangle().fill(Look.cyan).padding(5) }
+            case .gold: Cut(c: 4.5).stroke(edge, lineWidth: w).padding(1); if done { Cut(c: 3).fill(Look.cyan).padding(4.5) }
+            case .mind: Circle().fill(edge.opacity(hot ? 1 : 0.28)).padding(hot ? 4.5 : 2.5); if done { Circle().fill(Look.cyan).padding(4.5) }
             }
         }.frame(width: 17, height: 17)
     }
 }
-/// The five views. Each theme has its own way of showing where you are.
+/// The five views. Each theme shows where you are its own way.
 struct Tabs: View {
     @Binding var mode: WidgetMode
     @Namespace private var ns
-    @Environment(\.still) var still
     var body: some View {
-        let all = WidgetMode.allCases, i = CGFloat(all.firstIndex(of: mode) ?? 0)
-        let row = HStack(spacing: 0) {
+        let all = WidgetMode.allCases
+        HStack(spacing: 0) {
             ForEach(all, id: \.self) { m in
-                Button { withAnimation(Look.theme == .big ? .spring(response: 0.34, dampingFraction: 0.62) : Look.theme == .eye ? .spring(response: 0.5, dampingFraction: 0.72) : .easeOut(duration: 0.18)) { mode = m } } label: { label(m).frame(maxWidth: .infinity).contentShape(Rectangle()) }
+                Button { withAnimation(.easeInOut(duration: 0.28)) { mode = m } } label: { label(m, mode == m).frame(maxWidth: .infinity).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityAddTraits(mode == m ? .isSelected : [])
             }
-        }
-        switch Look.theme {
-        case .big: row.padding(4).background(Capsule().fill(Look.ink.opacity(0.12)))
-        case .fight: row.overlay(alignment: .top) { Rectangle().fill(Look.ink).frame(height: 2.5) }.overlay(alignment: .bottom) { Rectangle().fill(Look.ink).frame(height: 2.5) }
-        case .eye:   // the tuning dial, with a needle that swings to the station
-            row.frame(height: 40).background { GeometryReader { g in
-                let w = g.size.width / CGFloat(all.count)
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 5).fill(RadialGradient(colors: [Color(0xFFE7AE), Color(0xF0BB62), Color(0xC98634)], center: .init(x: (i + 0.5) / CGFloat(all.count), y: 0.4), startRadius: 4, endRadius: g.size.width * 0.75))
-                    Canvas { c, s in for k in 0...50 { let x = 6 + (s.width - 12) * CGFloat(k) / 50, h: CGFloat = k % 5 == 0 ? 8 : 4.5; c.fill(Path(CGRect(x: x, y: s.height - h - 2, width: 1, height: h)), with: .color(Color(0x4A1C10, 0.75))) } }
-                    Rectangle().fill(Color(0xD0201A)).frame(width: 2).shadow(color: .black.opacity(0.4), radius: 1.5, x: 2).offset(x: w * (i + 0.5) - 1)
-                    RoundedRectangle(cornerRadius: 5).strokeBorder(.black.opacity(0.6), lineWidth: 1.5)
-                }
-            } }
-        case .ink: row
-        case .glass: row.background(alignment: .bottom) { Rectangle().fill(Look.line).frame(height: 0.8) }
-        }
-    }
-    @ViewBuilder private func label(_ m: WidgetMode) -> some View {
-        let on = mode == m
-        switch Look.theme {
-        case .big: Text(m.title).type(14, on ? 650 : 550, on ? Look.ink : Look.soft).padding(.vertical, 7).frame(maxWidth: .infinity).background { if on { Capsule().fill(.white).shadow(color: Look.ink.opacity(0.25), radius: 0, y: 2.5).matchedGeometryEffect(id: "thumb", in: ns) } }
-        case .fight: Text(m.title).type(16, on ? 650 : 550, on ? Color(0xFFD63A) : Look.ink).padding(.vertical, 6).frame(maxWidth: .infinity).background(on ? Look.ink : .clear)
-        case .eye: Text(m.title).type(13.5, on ? 650 : 500, Color(0x3A120C)).padding(.bottom, 12).background { if on { Ellipse().fill(Color(0xFFE9B5)).blur(radius: 6).padding(.horizontal, -5).padding(.bottom, 8) } }
-        case .ink: Text(m.title).type(14.5, on ? 650 : 500, on ? Look.ink : Look.soft).padding(.vertical, 6).background(alignment: .bottom) { if on { Brush(seed: Double(m.title.count)).fill(Look.ember).frame(height: 5).padding(.horizontal, 4).offset(y: 2) } }
-        case .glass: VStack(spacing: 5) { Text(m.title).type(14, on ? 650 : 500, on ? Look.ink : Look.soft); Rectangle().fill(on ? Look.cyan : .clear).frame(height: 1.4).shadow(color: Look.cyan.opacity(on ? 0.9 : 0), radius: 4) }
-        }
-    }
-}
-
-// MARK: What each world is made of
-
-extension Look {
-    /// The panel's colour from top to bottom. Stretches with the panel.
-    static var wall: [(Color, CGFloat)] {
-        switch theme {
-        case .big: [(Color(0xC6EAFF), 0), (Color(0x9AD2FB), 1)]
-        case .fight: [(Color(0xFFD63A), 0), (Color(0xFFC02E), 0.35), (Color(0xFF9A3D), 0.8), (Color(0xFF8350), 1)]
-        case .eye: [(Color(0x5E211F), 0), (Color(0x3E1215), 0.5), (Color(0x2B0B10), 1)]
-        case .ink: [(Color(0xD8E4DE), 0), (Color(0xCCDBD3), 1)]
-        case .glass: [(Color(0x0A1A21), 0), (Color(0x07131A), 1)]
-        }
-    }
-    static var radius: CGFloat { switch theme { case .big: 54; case .fight: 5; case .eye: 24; case .ink: 12; case .glass: 42 } }
-}
-/// The grain on top of that colour: foam, dry ink, bakelite, paper. Drawn once at full size, then cut to shape.
-struct Texture: View {
-    var body: some View {
-        Canvas { c, s in
-            let area = s.width * s.height
-            func at(_ g: inout Lcg) -> CGPoint { .init(x: .random(in: -20...s.width, using: &g), y: .random(in: -20...s.height, using: &g)) }
+        }.background(alignment: .bottom) {
             switch Look.theme {
-            case .big:   // moulded foam: soft pits, not a pattern you'd notice
-                var g = Lcg(7); for _ in 0..<Int(area / 260) { let r = CGFloat.random(in: 0.5...1.3, using: &g), p = at(&g); c.fill(Path(ellipseIn: CGRect(x: p.x, y: p.y, width: r, height: r)), with: .color(Bool.random(using: &g) ? .white.opacity(0.35) : Color(0x2A6CA8, 0.16))) }
-            case .fight:   // the roller's dry patches and paper flecks of a letterpress poster
-                var g = Lcg(21); for _ in 0..<Int(area / 190) { let w = CGFloat.random(in: 0.4...1.6, using: &g), p = at(&g); c.fill(Path(CGRect(x: p.x, y: p.y, width: w, height: w * .random(in: 0.5...2.4, using: &g))), with: .color(.white.opacity(.random(in: 0.12...0.4, using: &g)))) }
-            case .eye:   // mottled bakelite, polished along the top
-                var g = Lcg(5); c.drawLayer { b in b.addFilter(.blur(radius: 13)); for _ in 0..<Int(area / 3600) { let w = CGFloat.random(in: 30...120, using: &g), o = at(&g); b.fill(Path(ellipseIn: CGRect(x: o.x, y: o.y, width: w, height: w * .random(in: 0.25...0.6, using: &g))), with: .color(Bool.random(using: &g) ? Color(0xC0543A, 0.20) : Color(0x0E0204, 0.30))) } }
-                c.fill(Path(CGRect(x: 0, y: 0, width: s.width, height: 120)), with: .linearGradient(Gradient(colors: [.white.opacity(0.12), .clear]), startPoint: .zero, endPoint: .init(x: 0, y: 120)))
-            case .ink:   // long fibres in the paper
-                var g = Lcg(11); for _ in 0..<Int(area / 1500) { let l = CGFloat.random(in: 5...18, using: &g), a = CGFloat.random(in: 0...(.pi), using: &g), o = at(&g); var p = Path(); p.move(to: o); p.addQuadCurve(to: .init(x: o.x + cos(a) * l, y: o.y + sin(a) * l), control: .init(x: o.x + cos(a + 0.18) * l * 0.5, y: o.y + sin(a + 0.18) * l * 0.5)); c.stroke(p, with: .color(Bool.random(using: &g) ? .white.opacity(0.42) : Color(0x4A6B5E, 0.13)), lineWidth: 0.7) }
-            case .glass: break
+            case .arc: Rectangle().fill(Look.cyan.opacity(0.28)).frame(height: 1)
+            case .flight: Canvas { c, s in for i in 0...50 { let x = 1 + (s.width - 2) * CGFloat(i) / 50, h: CGFloat = i % 5 == 0 ? 6 : 3; c.fill(Path(CGRect(x: x - 0.5, y: s.height - h, width: 1, height: h)), with: .color(Look.cyan.opacity(0.55))) } }.frame(height: 6)
+            case .gold: Rectangle().fill(Look.cyan.opacity(0.22)).frame(height: 1)
+            case .mind: EmptyView()
             }
         }
     }
+    @ViewBuilder private func label(_ m: WidgetMode, _ on: Bool) -> some View {
+        switch Look.theme {
+        case .arc: Text(m.title).type(14, on ? 600 : 500, on ? Look.ink : Look.faint).padding(.top, 5).padding(.bottom, 9).frame(maxWidth: .infinity)
+            .background(alignment: .bottom) { if on { Rectangle().fill(Look.cyan).frame(height: 2).shadow(color: Look.cyan, radius: 5).matchedGeometryEffect(id: "at", in: ns) } }
+        case .flight: Text(m.title).type(14, 600, on ? Look.ink : Look.faint).padding(.vertical, 5).frame(maxWidth: .infinity)
+            .background { if on { Rectangle().strokeBorder(Look.cyan, lineWidth: 1.3).background(Look.cyan.opacity(0.12)).padding(.horizontal, 2).matchedGeometryEffect(id: "at", in: ns) } }.padding(.bottom, 10)
+        case .gold: Text(m.title).type(13.5, 600, on ? Look.veil : Look.soft).padding(.vertical, 6).frame(maxWidth: .infinity)
+            .background { if on { Cut(c: 7).fill(Look.cyan).matchedGeometryEffect(id: "at", in: ns) } }.padding(.bottom, 5)
+        case .mind: Text(m.title).type(on ? 16 : 14.5, on ? 600 : 500, on ? Look.ink : Look.faint).shadow(color: on ? Look.cyan.opacity(0.7) : .clear, radius: 7).padding(.vertical, 7)
+        }
+    }
 }
-/// Repeatable randomness, so a texture is the same every time it's drawn.
-struct Lcg: RandomNumberGenerator { var s: UInt64; init(_ v: UInt64) { s = v &* 0x9E3779B97F4A7C15 | 1 }; mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s &* 0x2545F4914F6CDD1D } }

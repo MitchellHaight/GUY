@@ -22,7 +22,7 @@ struct WidgetView: View {
                 switch guy.mode { case .now: NowPane(guy: guy); case .tasks: TasksPane(guy: guy); case .day: DayPane(guy: guy); case .fitness: FitnessPane(guy: guy); case .income: IncomePane(guy: guy) }
             }.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.09)), removal: .opacity.animation(.easeOut(duration: 0.08))))
         }
-        .padding(.horizontal, 26).padding(.top, 20).padding(.bottom, 26).frame(width: Self.width, alignment: .topLeading)
+        .padding(.horizontal, 34).padding(.top, 28).padding(.bottom, 36).frame(width: Self.width, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height($0) }
     }

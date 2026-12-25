@@ -21,21 +21,21 @@ struct NotchView: View {
         HStack(alignment: .top, spacing: 22) {
             OrbView(mood: guy.mood, level: { [guy] in guy.mood == .listening ? guy.ears.level : guy.voice.level })
                 .frame(width: 168, height: 168).padding(.leading, -18).padding(.vertical, -14)
-                .offset(y: here || still ? 0 : -150).scaleEffect(here || still ? 1 : 0.35)   // he drops out of the notch and settles
+                .offset(y: here || still ? 0 : -26).opacity(here || still ? 1 : 0)   // he resolves out of the notch, no bounce
                 .onTapGesture { guy.hotkeyPressed() }.accessibilityLabel("GUY, \(status)").accessibilityAddTraits(.isButton)
             VStack(alignment: .leading, spacing: 10) {
                 HStack { Text(status).type(13, 600, tone); Spacer()
                     Button(guy.typing ? "Talk" : "Type") { guy.typing ? guy.listen() : guy.type() }.buttonStyle(WordButton()).padding(.vertical, -7)
                     Button("Done") { guy.dismiss() }.buttonStyle(WordButton()).padding(.vertical, -7).padding(.leading, 10) }
                 Text(line).font(Look.font(line.count > 130 ? 18 : line.count > 70 ? 21 : 26, line.count > 70 ? 320 : 260))
-                    .foregroundStyle(guy.reply.isEmpty && guy.mood != .idle && !guy.heard.isEmpty ? Look.soft : Look.ink).lineSpacing(Look.theme == .ink ? 5 : 1).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .foregroundStyle(guy.reply.isEmpty && guy.mood != .idle && !guy.heard.isEmpty ? Look.soft : Look.ink).lineSpacing(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if guy.typing { Field(hint: "Ask, tell or add something", text: $typed, submit: { let t = typed; typed = ""; guy.take(t) }, focusNow: true) }
                 if guy.card != .none { Hair(color: tone).padding(.top, 2); card }
             }.opacity(here || still ? 1 : 0)
         }
         .padding(.leading, 58).padding(.trailing, 62).padding(.top, 54).padding(.bottom, 34).frame(width: 684, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height($0) }
-        .onChange(of: guy.out, initial: true) { _, o in withAnimation(o ? .spring(response: 0.52, dampingFraction: 0.68).delay(0.08) : .easeIn(duration: 0.14)) { here = o } }
+        .onChange(of: guy.out, initial: true) { _, o in withAnimation(o ? .easeOut(duration: 0.38).delay(0.06) : .easeIn(duration: 0.14)) { here = o } }
     }
     @ViewBuilder var card: some View {
         let _ = guy.version

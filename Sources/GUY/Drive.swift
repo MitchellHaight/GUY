@@ -30,6 +30,8 @@ import GuyCore
         let a = p.count > 1 ? p[1] : ""; log("> \(l)")
         switch c {
         case "key": g.hotkeyPressed()
+        case "seen":   // is each window really visible, and are its instruments drawing?
+            for w in NSApp.windows where w.isVisible { var n: [String] = []; func walk(_ v: NSView) { if let o = v as? OrbView.Live.Pass { n.append("\(Int(o.bounds.width))pt drawn \(o.drawn)") }; v.subviews.forEach(walk) }; w.contentView.map(walk); log("\(Int(w.frame.width)) wide, level \(w.level.rawValue), \(w.occlusionState.contains(.visible) ? "visible" : "covered"), \(n)") }
         case "look": if let t = Theme(rawValue: a) { g.theme = t; UserDefaults.standard.removeObject(forKey: "theme") }   // the same switch the picker makes, without keeping it
         case "overhear": if g.out { g.listen(); g.overhear(); g.take(a) } // as if the microphone caught it after a reply
         case "say": if !g.out { g.summon() }; g.take(a)

@@ -6,13 +6,13 @@ import SwiftUI
 /// and is labelled in each file name. It never touches the owner's own.
 @MainActor enum Snapshots {
     static func run(to root: String) {
-        let only = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "")   // -theme fight draws just that one
+        let only = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "")   // -theme arc draws just that one
         for t in Theme.allCases where only == nil || t == only { Look.theme = t; one(root + "/" + t.rawValue) }
     }
     private static func one(_ dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let sheet = NSImage(size: NSSize(width: 1500, height: 300), flipped: false) { r in
-            NSGradient(colors: Look.wall.map { NSColor($0.0) })!.draw(in: r, angle: -90)
+            NSGradient(colors: [NSColor(srgbRed: 0.03, green: 0.05, blue: 0.08, alpha: 1), NSColor(srgbRed: 0.10, green: 0.13, blue: 0.17, alpha: 1)])!.draw(in: r, angle: 60)
             for (n, m) in Mood.allCases.enumerated() { OrbRenderer.still(m, px: 600, time: 4.2 + Float(n) * 3, level: m == .listening ? 0.5 : m == .speaking ? 0.8 : m == .pushing ? 0.45 : 0, gaze: [0.4, -0.3]).map { NSImage(cgImage: $0, size: NSSize(width: 300, height: 300)).draw(in: NSRect(x: n * 300, y: 0, width: 300, height: 300)) } }
             return true
         }
@@ -35,9 +35,15 @@ import SwiftUI
         g.out = true; g.mood = .pushing; g.card = .morning
         g.reply = Persona.morning(now: t.at(7), meetings: g.meetings, connected: true, open: try! s.openTasks(), avoiding: try! s.avoiding(), callOut: try! s.callOut(), lastWorkout: nil).joined(separator: " "); notch(g, dir + "/notch-example-morning.png")
         g.mood = .speaking; g.card = .hour(t, 13); g.pending = .hour(t, 13, "Example app"); g.reply = Persona.askHour(13, guess: "Example app"); notch(g, dir + "/notch-example-hour.png")
+        let a = card(g, .now, dir), b2 = card(g, .income, dir)
+        render(VStack(spacing: 26) {   // one tall picture to judge a look from a phone
+            NotchView(guy: g).background(Pane(docked: true))
+            HStack(alignment: .top, spacing: 14) { a; b2 }.frame(width: 798)
+            HStack(spacing: 34) { ForEach([Mood.listening, .thinking, .pushing], id: \.self) { m in VStack(spacing: 4) { OrbView(mood: m).frame(width: 210, height: 210); Text(["listening": "Listening", "thinking": "Thinking", "pushing": "Pushing you"][m.rawValue]!).type(16, 500, .white.opacity(0.85)) } } }
+        }.padding(.bottom, 26).frame(width: 830).background(wall), dir + "/look.png")
         g.card = .income(t.month); g.reply = Persona.income(g.report!, confirmed: []); notch(g, dir + "/notch-example-income.png")
     }
-    /// The app icon: the orb on dark glass.
+    /// The app icon: him, on dark glass.
     static func icon(to dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         for (n, px) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2x", 64), ("128x128", 128), ("128x128@2x", 256), ("256x256", 256), ("256x256@2x", 512), ("512x512", 512), ("512x512@2x", 1024)] {
@@ -54,9 +60,9 @@ import SwiftUI
     static func save(_ i: NSImage, _ p: String) { if let t = i.tiffRepresentation, let r = NSBitmapImageRep(data: t), let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: p)) } }
     /// A real, never-shown window, so text fields and menus draw as they do in the app.
     private static func render(_ v: some View, _ p: String) {
-        let h = NSHostingView(rootView: v.environment(\.still, true).environment(\.colorScheme, Look.theme.light ? .light : .dark).fixedSize())
+        let h = NSHostingView(rootView: v.environment(\.still, true).environment(\.colorScheme, .dark).fixedSize())
         h.frame = NSRect(origin: .zero, size: h.fittingSize)
-        let w = NSWindow(contentRect: h.frame, styleMask: .borderless, backing: .buffered, defer: false); w.appearance = NSAppearance(named: Look.theme.light ? .aqua : .darkAqua); w.contentView = h
+        let w = NSWindow(contentRect: h.frame, styleMask: .borderless, backing: .buffered, defer: false); w.appearance = NSAppearance(named: .darkAqua); w.contentView = h
         RunLoop.main.run(until: Date().addingTimeInterval(0.25)); h.frame = NSRect(origin: .zero, size: h.fittingSize); h.layoutSubtreeIfNeeded(); shot(h, p)
     }
     static func shot(_ v: NSView, _ p: String) {
@@ -64,11 +70,7 @@ import SwiftUI
         r.size = v.bounds.size; v.cacheDisplay(in: v.bounds, to: r); if let d = r.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: p)) }
     }
     static var wall: LinearGradient { LinearGradient(colors: [Color(0x8A6A54), Color(0x41605C), Color(0x1E3440)], startPoint: .topLeading, endPoint: .bottomTrailing) }
-    /// Stands in for the panel, which is made of native layers. Real shape, edge and movement only exist in the app.
-    @ViewBuilder static func pane(_ s: some InsettableShape) -> some View {
-        if Look.theme == .glass { s.fill(Color(0x08161D, 0.74)).overlay(s.strokeBorder(Look.ink.opacity(0.78), lineWidth: 1.3)).overlay(s.inset(by: 7).strokeBorder(Look.ink.opacity(0.2), lineWidth: 0.9)) }
-        else { s.fill(LinearGradient(stops: Look.wall.map { .init(color: $0.0, location: $0.1) }, startPoint: .top, endPoint: .bottom)).overlay(Texture().clipShape(s)) }
-    }
-    static func widget(_ g: Guy, _ p: String) { render(WidgetView(guy: g).background(pane(RoundedRectangle(cornerRadius: Look.radius * 0.81, style: .continuous))).padding(24).background(wall), p) }
-    static func notch(_ g: Guy, _ p: String) { render(NotchView(guy: g).background(pane(UnevenRoundedRectangle(bottomLeadingRadius: Look.radius, bottomTrailingRadius: Look.radius))).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) }.padding([.horizontal, .bottom], 28).background(wall), p) }
+    private static func card(_ g: Guy, _ m: WidgetMode, _ dir: String) -> some View { let p = dir + "/part-\(m.rawValue).png"; g.mode = m; g.out = false; render(WidgetView(guy: g).background(Pane()), p); g.out = true; defer { try? FileManager.default.removeItem(atPath: p) }; let i = NSImage(contentsOfFile: p) ?? NSImage(); return Image(nsImage: i).resizable().frame(width: WidgetView.width, height: WidgetView.width * i.size.height / max(1, i.size.width)) }
+    static func widget(_ g: Guy, _ p: String) { render(WidgetView(guy: g).background(Pane()).padding(24).background(wall), p) }
+    static func notch(_ g: Guy, _ p: String) { render(NotchView(guy: g).background(Pane(docked: true)).overlay(alignment: .top) { UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10).fill(.black).frame(width: 220, height: 38) }.padding([.horizontal, .bottom], 28).background(wall), p) }
 }

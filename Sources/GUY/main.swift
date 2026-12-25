@@ -6,7 +6,7 @@ import SwiftUI
 final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
 
 /// Redraws everything from scratch when the look changes.
-struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: Content) -> some View { content.id(guy.theme).environment(\.colorScheme, Look.theme.light ? .light : .dark) } }
+struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: Content) -> some View { content.id(guy.theme).environment(\.colorScheme, .dark) } }
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
     var guy: Guy!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
@@ -58,20 +58,18 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
         let p = Notch.place(); notch.setFrame(NSRect(x: p.rect.midX - nW / 2, y: p.screen.frame.maxY - nH, width: nW, height: nH), display: true)
         notchGlass.rest = .init(l: nW / 2 - p.rect.width / 2, r: nW / 2 + p.rect.width / 2, t: 0, b: p.rect.height)
     }
-    private func showNotch() { if !notch.isVisible { placeNotch() }; notch.orderFrontRegardless(); notch.makeKey(); notchGlass.set(open: true, height: notchBody); tone() }
+    private func showNotch() { if !notch.isVisible { placeNotch() }; notch.orderFrontRegardless(); notch.makeKey(); notchGlass.set(open: true, height: notchBody); }
     private func hideNotch() { notchGlass.set(open: false)
         // Asleep displays stop animating; make sure he still leaves.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in if let s = self, !s.guy.out, s.notch.isVisible { s.notchGlass.jump(); s.notch.orderOut(nil) } }
         if notch.isKeyWindow { notch.resignKey() } }
-    private func tone() { moodWatch = guy.$mood.sink { [weak self] m in self?.notchGlass.heat = m == .pushing ? 1 : m == .thinking ? 0.6 : 0 } }
-    private var moodWatch: Any?
 
     // MARK: The desktop
     private func buildWidget() {
         widget = panel(wW, wH); widget.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]; widget.becomesKeyOnlyIfNeeded = true
         let root = NSView(frame: NSRect(x: 0, y: 0, width: wW, height: wH)); root.wantsLayer = true
         let x = (wW - WidgetView.width) / 2, box = GlassView.Box(l: x, r: x + WidgetView.width, t: 20, b: 320)
-        widgetGlass = GlassView(frame: root.bounds, rest: box, docked: false, fullWidth: WidgetView.width); widgetGlass.alive = false; root.addSubview(widgetGlass)
+        widgetGlass = GlassView(frame: root.bounds, rest: box, docked: false, fullWidth: WidgetView.width); root.addSubview(widgetGlass)
         let h = HostView(rootView: WidgetView(guy: guy, height: { [weak self] v in guard let s = self else { return }; s.widgetGlass.set(open: true, height: min(s.wH - 30, v)) }).modifier(Dressed(guy: guy)).padding(.top, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
         h.frame = root.bounds; h.sizingOptions = []; h.safeAreaRegions = []; root.addSubview(h); widget.contentView = root
         placeWidget(); widgetLevel(); widget.orderFrontRegardless()
@@ -96,7 +94,6 @@ struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: 
 
     /// Changes clothes, live.
     private func dress() {
-        let a = NSAppearance(named: Look.theme.light ? .aqua : .darkAqua); notch.appearance = a; widget.appearance = a
         notchGlass.dress(); widgetGlass.dress()
     }
     @objc func pickTheme(_ i: NSMenuItem) { if let t = (i.representedObject as? String).flatMap(Theme.init) { guy.theme = t } }

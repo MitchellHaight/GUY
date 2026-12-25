@@ -10,4 +10,4 @@ Native Swift, macOS 26 or later, no outside packages. Speech is recognised on th
 
 Your data stays in `~/Library/Application Support/GUY` and your keys in the Keychain. Neither is ever in this folder.
 
-The typeface is Urbanist, copyright 2021 The Urbanist Project Authors (https://github.com/coreyhu/Urbanist), under the SIL Open Font License 1.1 (https://scripts.sil.org/OFL).
+All type is set in fonts that come with macOS.

@@ -7,10 +7,11 @@ Status lives in HANDOFF.md.
 One character on the owner's Mac who knows their tasks, meetings, hours, workouts and income from real data, comes out of the notch when called, and says the true thing like a brother would.
 
 ## Look: "Depth, with instruments"
-Clatt's current glass (black flowing out of the notch into clear Liquid Glass, fine double edge, Urbanist in light weights) plus a thin Iron Man instrument layer: hairline arcs, ticks, cyan for calm and amber for effort. The orb is a glass ball with a small light inside made of pixels, a nod to Clatt's old pixel coin. That light looks at the pointer, blinks and breathes.
+AR glasses you're always wearing: sleek, realistic, close to Jarvis. Only light over the desktop, with a soft dimming behind the words and no panel edge. Nothing cartoonish, no characters, nothing that bounces. Four looks, picked in Settings or the menu bar: Arc (reactor rings), Flight (a pilot's display), Gold (the lens inside the suit), Mind (a globe of points). Each has its own instrument, type, controls and frame marks. The first four looks were playful; they were rejected and live only in the git history.
 
 ## Shape of the code
 - `Sources/GuyCore`: no UI. SQLite store, push streaks, hour log, workouts, income sums, next-meeting logic, wake phrase, quick answers, brain clients, reply parser. Unit tested.
+- `Sources/Shared`: the looks, instruments (Metal) and widget views, for the Mac and the phone.
 - `Sources/GUY`: the app. Notch panel, desktop widget, orb (Metal), microphone, voice, hotkey, Notes import, calendars, settings.
 - No outside packages.
 
@@ -46,7 +47,7 @@ Not yet checked with real data: Google Calendar, Notes import, a full day of use
 - The microphone is off until the hotkey is pressed. The wake phrase only listens in hands-free mode, which is off by default.
 - The code is public. Nothing personal goes in this folder: no data, screenshots of the real screen, names or keys.
 - The voice comes from Voicebox and its small Kokoro model, using a ready-made British voice. Voices designed from a written description took 7 seconds or more a line on this Mac, too slow for talking. No recordings of anyone.
-- Order of work: everything in the original brief, then four new looks (parked in `parked/themes`) and the iPhone app, then the confirmed new features.
+- Order of work: everything in the original brief, then four new looks (done) and the iPhone app, then the confirmed new features.
 
 ## Waiting on the owner (ask first)
 - A signing certificate on this Mac, so permissions survive rebuilds. Needed before macOS 27.3.
