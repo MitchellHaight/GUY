@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The looks. Click one and he changes straight away.
+/// The looks, the blue ones first. Click one and he changes straight away.
 struct ThemePicker: View {
     @ObservedObject var guy: Guy
     @State private var faces: [Theme: CGImage] = [:]

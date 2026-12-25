@@ -8,6 +8,8 @@ final class Voice: NSObject {
     var engine: Engine = .mac
     /// A profile name in Voicebox.
     var profile = "GUY"
+    /// Two of the voices made from Daniel talk at their own speed.
+    static let pace = ["GUY Daniel Close": 0.94, "GUY Daniel Crisp": 1.08]
     var onIdle: () -> Void = {}
     private(set) var speaking = false
     private(set) var level: Float = 0
@@ -111,7 +113,7 @@ final class Voice: NSObject {
     private static func fetch(_ s: String, _ profile: String, _ f: AVAudioFormat) async -> AVAudioPCMBuffer? {
         var r = URLRequest(url: URL(string: "http://127.0.0.1:17493/v1/audio/speech")!); r.httpMethod = "POST"; r.timeoutInterval = 25
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "tts-1", "voice": profile, "input": s])
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["model": "tts-1", "voice": profile, "input": s, "speed": pace[profile] ?? 1])
         guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("guy-\(UUID().uuidString).wav"); defer { try? FileManager.default.removeItem(at: u) }
         guard (try? d.write(to: u)) != nil, let file = try? AVAudioFile(forReading: u), let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)), (try? file.read(into: b)) != nil, let c = AVAudioConverter(from: b.format, to: f) else { return nil }

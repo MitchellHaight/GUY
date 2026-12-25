@@ -19,12 +19,24 @@ struct PieceBox: Equatable {
 struct PieceKey: PreferenceKey { static let defaultValue: [PieceBox] = []; static func reduce(value: inout [PieceBox], nextValue: () -> [PieceBox]) { value += nextValue() } }
 extension Look {
     static let glass = "glass"
+    /// Reduce Transparency or Increase Contrast is on in the system's settings: solid glass, full-strength rims.
+    static var clearer: Bool {
+        #if os(macOS)
+        NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        #else
+        UIAccessibility.isReduceTransparencyEnabled || UIAccessibility.isDarkerSystemColorsEnabled
+        #endif
+    }
+    /// The rim of each piece. The blue looks have a blue one.
+    static var rim: Color { theme.blue ? cyan : .white }
+    /// Where a piece was put is remembered for each look on its own.
+    static func spot(_ id: String) -> String { theme == .core ? id : "\(theme.rawValue).\(id)" }
     static var bareDim: Double { switch theme { case .street: 0.50; case .halo: 0.62; default: 0.55 } }
     /// Dark enough that white words read over a white page and a busy one.
-    static var cardDim: Double { theme == .signal ? 0.90 : 0.86 }
+    static var cardDim: Double { clearer ? 1 : theme == .signal || theme.blue ? 0.90 : 0.86 }
     static var bareFeather: CGFloat { theme == .halo ? 15 : 12 }
     /// The bright rim is what separates him from a dark window; the shadow does it on a light one.
-    static var edge: Double { switch theme { case .signal: 0.30; case .street: 0.55; default: 0.42 } }
+    static var edge: Double { if clearer { return 1 }; return switch theme { case .signal: 0.30; case .reactor, .cobalt, .orbit, .horizon: 0.62; case .street: 0.55; default: 0.42 } }
 }
 private struct PieceMod: ViewModifier {
     let id: String, r: CGFloat, kind: PieceBox.Kind
@@ -44,7 +56,7 @@ struct PieceBack: View {
         Canvas { c, s in
             let pad: CGFloat = 30, b = PieceBox(id: "", rect: CGRect(x: pad, y: pad, width: s.width - 2 * pad, height: s.height - 2 * pad), r: r, kind: kind)
             if kind == .bare { c.drawLayer { l in l.addFilter(.blur(radius: Look.bareFeather)); l.opacity = Look.bareDim + 0.12; l.fill(Path(b.shape), with: .color(Look.veil)) } }
-            else { c.drawLayer { l in l.addFilter(.shadow(color: .black.opacity(0.5), radius: 12, y: 4)); l.fill(Path(b.shape), with: .color(Look.veil.opacity(Look.cardDim + 0.04))) }; if Look.edge > 0 { c.stroke(Path(b.edge), with: .color(.white.opacity(Look.edge)), lineWidth: 1) } }
+            else { c.drawLayer { l in l.addFilter(.shadow(color: .black.opacity(0.5), radius: 12, y: 4)); l.fill(Path(b.shape), with: .color(Look.veil.opacity(Look.cardDim + 0.04))) }; if Look.edge > 0 { c.stroke(Path(b.edge), with: .color(Look.rim.opacity(Look.edge)), lineWidth: 1) } }
         }.padding(-30).allowsHitTesting(false)
     }
 }
@@ -118,7 +130,7 @@ struct LooseWidget: View {
     var body: some View {
         let _ = guy.version
         let f = Facts(guy)
-        Group { switch Look.theme { case .core: CoreWidget(guy: guy, f: f); case .street: StreetWidget(guy: guy, f: f); case .signal: SignalWidget(guy: guy, f: f); case .halo: HaloWidget(guy: guy, f: f); default: DepthWidget(guy: guy, f: f) } }
+        Group { switch Look.theme { case .core: CoreWidget(guy: guy, f: f); case .street: StreetWidget(guy: guy, f: f); case .signal: SignalWidget(guy: guy, f: f); case .halo: HaloWidget(guy: guy, f: f); case .reactor: CoreWidget(guy: guy, f: f); case .cobalt: CobaltWidget(guy: guy, f: f); case .orbit: OrbitWidget(guy: guy, f: f); case .horizon: HorizonWidget(guy: guy, f: f); default: DepthWidget(guy: guy, f: f) } }
             .task(id: guy.version) { if guy.report == nil { guy.workOutIncome(guy.today.month) } }
     }
 }
@@ -127,11 +139,11 @@ struct Notes: View {
     @ObservedObject var guy: Guy; var r: CGFloat = 14
     var body: some View {
         if let p = guy.problem ?? (guy.connected ? guy.calendarProblem : nil) { Text(p).type(14, 550, Look.amber).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.vertical, 11).modifier(NoteBack(id: "problem", r: r)) }
-        if guy.mode == .now, let h = guy.openHour { HourAsk(guy: guy, day: h.0, hour: h.1, guess: h.2).id(h.1).frame(width: Look.theme == .street ? Span.w - 68 : Look.theme == .core ? Span.w - (Device.mac ? 60 : 32) : 300).padding(.horizontal, 16).padding(.vertical, 12).modifier(NoteBack(id: "hour", r: r)) }
+        if guy.mode == .now, let h = guy.openHour { HourAsk(guy: guy, day: h.0, hour: h.1, guess: h.2).id(h.1).frame(width: Look.theme == .street ? Span.w - 68 : Look.theme.wide || Look.theme == .orbit ? Span.w - (Device.mac ? 60 : 32) : Look.theme == .cobalt ? Span.w - 56 : 300).padding(.horizontal, 16).padding(.vertical, 12).modifier(NoteBack(id: "hour", r: r)) }
     }
 }
 
-private struct NoteBack: ViewModifier { let id: String, r: CGFloat; func body(content: Content) -> some View { if Look.theme == .core || Look.theme == .signal { content.piece(id, .card, r: r) } else { content.inner(r) } } }
+private struct NoteBack: ViewModifier { let id: String, r: CGFloat; func body(content: Content) -> some View { if Look.theme == .core || Look.theme == .signal || Look.theme.blue { content.piece(id, .card, r: r) } else { content.inner(r) } } }
 
 // MARK: Core
 
@@ -156,62 +168,12 @@ struct Blocks: View {
 /// Core's own glass: every reading is a separate piece you can pick up and put anywhere in view.
 private struct Hud: ViewModifier {
     @ObservedObject var guy: Guy; let id: String, r: CGFloat
-    func body(content: Content) -> some View { content.piece(id, .card, r: r).offset(guy.spots[id] ?? .zero) }
+    func body(content: Content) -> some View { content.piece(id, .card, r: r).offset(guy.spots[Look.spot(id)] ?? .zero) }
 }
-struct CoreWidget: View {
-    @ObservedObject var guy: Guy; let f: Facts
-    private var now: Bool { guy.mode == .now }
-    private func hud<V: View>(_ id: String, _ r: CGFloat = 14, @ViewBuilder _ v: () -> V) -> some View { v().modifier(Hud(guy: guy, id: id, r: r)) }
-    #if os(macOS)
-    /// Seen through glasses: the middle of the view stays clear, and the readings sit round the edge of it.
-    var body: some View {
-        ZStack {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 16) { ForEach(Array([WidgetMode.tasks, .day, .fitness, .income, .life].enumerated()), id: \.element) { i, m in readout(m).frame(width: 158).padding(.leading, [30, 12, 6, 12, 30][i]) } }.frame(width: 190, alignment: .leading)
-                if !now { hud("pane", 18) { pane.frame(width: 364, alignment: .leading).padding(18) } }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 18) {
-                hud("dial", 150) { dial(284).padding(8) }
-                hud("date", 17) { date.padding(.leading, 16).padding(.trailing, 8).frame(height: 34) }
-                if let t = f.hot ?? f.due.first { hud("task") { TaskRow(guy: guy, t: t, full: false).fixedSize().padding(.horizontal, 16).padding(.vertical, 9) } }
-                Notes(guy: guy)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            hud("ahead") { ahead.frame(width: f.cur ?? f.next == nil ? 210 : 440).padding(.horizontal, 18).padding(.vertical, 13) }.padding(.leading, now ? 0 : 300).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 22)
-    }
-    #else
-    var body: some View {
-        let w = Span.w, d: CGFloat = now ? w - 188 : 132, side = (w - d) / 2 - 12
-        VStack(spacing: 12) {
-            hud("date", 17) { date.padding(.leading, 16).padding(.trailing, 8).frame(height: 36) }
-            HStack(spacing: 8) {
-                VStack(spacing: now ? 22 : 10) { readout(.tasks); readout(.day) }.frame(width: side)
-                hud("dial", d / 2) { dial(d) }
-                VStack(spacing: now ? 22 : 10) { readout(.fitness); readout(.income) }.frame(width: side)
-            }
-            readout(.life).frame(width: w)
-            if now {
-                hud("ahead") { ahead.frame(width: w - 32).padding(.horizontal, 16).padding(.vertical, 12) }
-                Notes(guy: guy)
-                if let t = f.hot ?? f.due.first { hud("task") { TaskRow(guy: guy, t: t, full: false).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8) } }
-            } else { hud("pane", 18) { pane.frame(width: w - 36, alignment: .leading).padding(18) } }
-        }.frame(width: w, alignment: .top)
-    }
-    #endif
-    private var date: some View { HStack(spacing: 6) { Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(15, 600, Look.soft); Gear(guy: guy) } }
-    private var pane: some View { VStack(alignment: .leading, spacing: 8) { HStack { Text(guy.mode.title).type(20, 300); Spacer(); Button("Close") { go(guy, .now) }.buttonStyle(WordButton()).padding(.vertical, -5) }; FullPane(guy: guy) } }
-    private func dial(_ d: CGFloat) -> some View {
-        ZStack {
-            OrbView(mood: guy.out ? guy.mood : .idle, fps: guy.out ? 30 : 15).frame(width: d, height: d).allowsHitTesting(false)
-            CoreDial(guy: guy, f: f).frame(width: d, height: d)
-            Button { guy.summon() } label: {
-                let t = clock(guy.now).split(separator: " "), big = d > 150
-                VStack(spacing: big ? -3 : 0) { Text(t.first ?? "").type(d > 270 ? 42 : big ? 35 : 21, 300).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6); if big, t.count > 1 { Text(t[1]).type(13, 600, Look.soft) } }.padding(.top, big ? 4 : 0).frame(width: d * 0.40, height: d * 0.40).contentShape(Circle())
-            }.buttonStyle(.plain).help("Talk to GUY").accessibilityLabel("Talk to GUY")
-        }
-    }
-    /// What each readout charts, from what's really recorded.
-    @ViewBuilder private func graph(_ m: WidgetMode) -> some View {
+/// What each readout charts, from what's really recorded.
+struct Graph: View {
+    @ObservedObject var guy: Guy; let f: Facts, m: WidgetMode
+    @ViewBuilder var body: some View {
         let h = Calendar.current.component(.hour, from: guy.now)
         switch m {
         case .now: EmptyView()
@@ -235,13 +197,84 @@ struct CoreWidget: View {
         let rows = r.lines.filter { $0.business.currency == c }.flatMap { (try? guy.store.income($0.business.id, month: r.month)) ?? [] }; var sum = 0.0
         return rows.map { (Calendar.current.component(.day, from: $0.day.start()), Double($0.cents)) }.sorted { $0.0 < $1.0 }.map { sum += $0.1; return ($0.0, sum) }
     }
+}
+/// The big dial with the time in it. Click it to talk.
+struct Dial: View {
+    @ObservedObject var guy: Guy; let f: Facts, d: CGFloat
+    var body: some View {
+        ZStack {
+            OrbView(mood: guy.out ? guy.mood : .idle, fps: guy.out ? 30 : 15).frame(width: d, height: d).allowsHitTesting(false)
+            CoreDial(guy: guy, f: f).frame(width: d, height: d)
+            Button { guy.summon() } label: {
+                let t = clock(guy.now).split(separator: " "), big = d > 150
+                VStack(spacing: big ? -3 : 0) { Text(t.first ?? "").type(d > 270 ? 42 : d > 200 ? 35 : big ? 29 : 21, 300).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6); if big, t.count > 1 { Text(t[1]).type(13, 600, Look.soft) } }.padding(.top, big ? 4 : 0).frame(width: d * 0.40, height: d * 0.40).contentShape(Circle())
+            }.buttonStyle(.plain).help("Talk to GUY").accessibilityLabel("Talk to GUY")
+        }
+    }
+}
+struct CoreWidget: View {
+    @ObservedObject var guy: Guy; let f: Facts
+    private var now: Bool { guy.mode == .now }
+    private var pills: Bool { Look.theme == .reactor }
+    private func hud<V: View>(_ id: String, _ r: CGFloat = 14, @ViewBuilder _ v: () -> V) -> some View { v().modifier(Hud(guy: guy, id: id, r: r)) }
+    #if os(macOS)
+    /// Seen through glasses: the middle of the view stays clear, and the readings sit round the edge of it.
+    var body: some View {
+        ZStack {
+            HStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) { ForEach(Array([WidgetMode.tasks, .day, .fitness, .income, .life].enumerated()), id: \.element) { i, m in if pills { pill(m).padding(.leading, [54, 20, 4, 20, 54][i]) } else { readout(m).frame(width: 158).padding(.leading, [30, 12, 6, 12, 30][i]) } } }.frame(width: pills ? 370 : 190, alignment: .leading)
+                if !now { hud("pane", 18) { pane.frame(width: 364, alignment: .leading).padding(18) } }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 18) {
+                hud("dial", 150) { Dial(guy: guy, f: f, d: 284).padding(8) }
+                hud("date", 17) { date.padding(.leading, 16).padding(.trailing, 8).frame(height: 34) }
+                if let t = f.hot ?? f.due.first { hud("task", pills ? 26 : 14) { TaskRow(guy: guy, t: t, full: false).fixedSize().padding(.horizontal, 16).padding(.vertical, 9) } }
+                Notes(guy: guy, r: pills ? 26 : 14)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            hud("ahead", pills ? 32 : 14) { ahead.frame(width: f.cur ?? f.next == nil ? 210 : 440).padding(.horizontal, 18).padding(.vertical, 13) }.padding(.leading, now ? 0 : pills ? 420 : 300).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 22)
+    }
+    #else
+    var body: some View {
+        let w = Span.w, d: CGFloat = now ? w - 188 : 132, side = (w - d) / 2 - 12
+        VStack(spacing: 12) {
+            hud("date", 17) { date.padding(.leading, 16).padding(.trailing, 8).frame(height: 36) }
+            HStack(spacing: 8) {
+                VStack(spacing: now ? 22 : 10) { readout(.tasks); readout(.day) }.frame(width: side)
+                hud("dial", d / 2) { Dial(guy: guy, f: f, d: d) }
+                VStack(spacing: now ? 22 : 10) { readout(.fitness); readout(.income) }.frame(width: side)
+            }
+            readout(.life).frame(width: w)
+            if now {
+                hud("ahead") { ahead.frame(width: w - 32).padding(.horizontal, 16).padding(.vertical, 12) }
+                Notes(guy: guy)
+                if let t = f.hot ?? f.due.first { hud("task") { TaskRow(guy: guy, t: t, full: false).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8) } }
+            } else { hud("pane", 18) { pane.frame(width: w - 36, alignment: .leading).padding(18) } }
+        }.frame(width: w, alignment: .top)
+    }
+    #endif
+    private var date: some View { HStack(spacing: 6) { Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(15, 600, Look.soft); Gear(guy: guy) } }
+    private var pane: some View { VStack(alignment: .leading, spacing: 8) { HStack { Text(guy.mode.title).type(20, 300); Spacer(); Button("Close") { go(guy, .now) }.buttonStyle(WordButton()).padding(.vertical, -5) }; FullPane(guy: guy) } }
+    /// One fact in a pill, with its chart as a thin line inside it.
+    private func pill(_ m: WidgetMode) -> some View {
+        let on = guy.mode == m, s = f.say(m), hot = m == .tasks && f.hot != nil
+        return Button { go(guy, on ? .now : m) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: m.icon).font(.system(size: 16, weight: .medium)).foregroundStyle(on ? Look.veil : Look.cyan).frame(width: 40, height: 40).background(Circle().fill(on ? Look.cyan : Look.cyan.opacity(0.16)))
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 7) { Text(s.0).type(17, 600, hot ? Look.ember : Look.ink).monospacedDigit().fixedSize(); if !s.1.isEmpty { Text(s.1).type(14, 500, Look.soft).lineLimit(1) } }
+                    Graph(guy: guy, f: f, m: m).frame(width: 150)
+                }.frame(maxWidth: 262, alignment: .leading).fixedSize(horizontal: s.1.count < 24, vertical: false)
+            }.padding(.leading, 9).padding(.trailing, 24).frame(height: 62).contentShape(Capsule())
+        }.buttonStyle(PieceButton(r: 31)).modifier(Hud(guy: guy, id: m.rawValue, r: 31)).accessibilityLabel("\(m.title), \(s.0) \(s.1)").accessibilityAddTraits(on ? .isSelected : [])
+    }
     private func readout(_ m: WidgetMode) -> some View {
         let on = guy.mode == m, s = f.say(m), chart = Device.mac || now
         return Button { go(guy, on ? .now : m) } label: {
             VStack(alignment: .leading, spacing: chart ? 4 : 2) {
                 Text(m.title).type(13, 600, on ? Look.cyan : Look.soft)
                 Text(s.0).font(.system(size: 17, weight: .medium).width(.condensed)).foregroundStyle(m == .tasks && f.hot != nil ? Look.ember : Look.ink).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
-                if chart { Spacer(minLength: 0); graph(m) }
+                if chart { Spacer(minLength: 0); Graph(guy: guy, f: f, m: m) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Device.mac ? 13 : 10).padding(.vertical, chart ? 11 : 8).frame(height: chart ? 88 : 58).overlay(alignment: .top) { if on { Capsule().fill(Look.cyan).frame(width: 34, height: 2.5) } }.contentShape(Rectangle())
         }.buttonStyle(.plain).modifier(Hud(guy: guy, id: m.rawValue, r: 14)).accessibilityLabel("\(m.title), \(s.0) \(s.1)").accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -286,6 +319,140 @@ struct CoreDial: View {
             c.fill(Path { p in p.move(to: at(n, R * 0.80)); p.addLine(to: at(n - 0.28, R * 0.92)); p.addLine(to: at(n + 0.28, R * 0.92)); p.closeSubpath() }, with: .color(Look.ember))
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
+}
+
+// MARK: Cobalt
+
+/// One column of solid blue glass, every line the same width with its own chart at the end.
+struct CobaltWidget: View {
+    @ObservedObject var guy: Guy; let f: Facts
+    private var w: CGFloat { Span.w - 24 }
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 7) {
+            HStack(spacing: 12) {
+                Him(guy: guy, size: 48)
+                VStack(alignment: .leading, spacing: -1) { Text(clock(guy.now)).type(29, 300).monospacedDigit(); Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(14.5, 500, Look.soft) }
+                Spacer(minLength: 0); Gear(guy: guy)
+            }.padding(.leading, 14).padding(.trailing, 14).frame(width: w, height: 78).piece("top", .card, r: 26)
+            ForEach(WidgetMode.allCases, id: \.self) { m in
+                if m == guy.mode, m != .now { VStack(alignment: .leading, spacing: 14) { HStack { Text(m.title).type(21, 300); Spacer(); Button("Close") { go(guy, .now) }.buttonStyle(WordButton()).padding(.vertical, -5) }; FullPane(guy: guy) }.frame(width: w - 44, alignment: .leading).padding(22).piece(m.rawValue, .card, r: 24) }
+                else if guy.mode == .now || m == .now { line(m) }
+            }
+            if guy.mode != .now {   // the ones you're not looking at fold up
+                HStack(spacing: 7) { ForEach(WidgetMode.allCases.filter { $0 != guy.mode && $0 != .now }, id: \.self) { m in
+                    Button { go(guy, m) } label: { VStack(spacing: 2) { Image(systemName: m.icon).font(.system(size: 16, weight: .medium)).frame(height: 20); Text(m.title).type(12, 600) }.foregroundStyle(f.urgent == m ? Look.cyan : Look.ink).frame(width: (w - 21) / 4, height: 52).contentShape(Rectangle()) }.buttonStyle(PieceButton(r: 18)).piece("s-\(m.rawValue)", .card, r: 18).accessibilityLabel("\(m.title), \(f.say(m).0) \(f.say(m).1)") } }
+            }
+            Notes(guy: guy, r: 22)
+        }.frame(width: Span.w - 8, alignment: .topTrailing)
+    }
+    private func line(_ m: WidgetMode) -> some View {
+        let s = f.say(m), hot = m == .tasks && f.hot != nil, link = m == .now && (f.cur != nil || (f.minsToNext ?? 999) <= 60) ? (f.cur ?? f.next)?.link : nil
+        return HStack(spacing: 0) {
+            Button { go(guy, m) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: m == .now ? "location.north.fill" : m.icon).font(.system(size: 15, weight: .medium)).foregroundStyle(Look.cyan).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 0) { Text(s.0).type(17, 600, hot ? Look.ember : Look.ink).monospacedDigit().lineLimit(1); if !s.1.isEmpty { Text(s.1).type(14, 500, Look.soft).lineLimit(1) } }
+                    Spacer(minLength: 8)
+                    if m != .now { Graph(guy: guy, f: f, m: m).frame(width: 96) }
+                }.padding(.leading, 18).padding(.trailing, link == nil ? 20 : 8).frame(height: 56).contentShape(Rectangle())
+            }.buttonStyle(PieceButton(r: 20)).allowsHitTesting(m != .now || guy.mode != .now).accessibilityLabel("\(m.title), \(s.0) \(s.1)")
+            if let u = link { Link(destination: u) { Text("Join").type(15, 600, Look.veil).padding(.horizontal, 17).frame(height: 36).background(Capsule().fill(Look.ink)) }.padding(.trailing, 11) }
+        }.frame(width: w).piece(m.rawValue, .card, r: 20)
+    }
+}
+
+// MARK: Orbit
+
+/// The dial with six small discs circling it. The rim of each disc fills up with what's really done.
+struct OrbitWidget: View {
+    @ObservedObject var guy: Guy; let f: Facts
+    var body: some View {
+        let k = Span.w / 392, now = guy.mode == .now, all = WidgetMode.allCases
+        VStack(spacing: 10) {
+            if now {
+                ZStack {
+                    Dial(guy: guy, f: f, d: 182 * k).padding(3).piece("dial", .card, r: 100)
+                    ForEach(Array(all.enumerated()), id: \.element) { i, m in let a = Double(i) * .pi / 3 - .pi / 2; disc(m, 96 * k).offset(x: 147 * k * cos(a), y: 147 * k * sin(a)) }
+                }.frame(width: Span.w, height: Span.w)
+            } else {
+                HStack(spacing: 6) { Dial(guy: guy, f: f, d: 80).piece("dial", .card, r: 40); ForEach(all, id: \.self) { small($0) } }
+            }
+            HStack(spacing: 6) { Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(15, 600, Look.soft); Gear(guy: guy) }.padding(.leading, 18).padding(.trailing, 8).frame(height: 36).piece("date", .card, r: 18)
+            if now {
+                if let m = f.cur ?? f.next, f.cur != nil || (f.minsToNext ?? 999) <= 60 {
+                    HStack(spacing: 10) { Text(m.title).type(17, 300).lineLimit(1); Text(f.cur != nil ? "until \(Say.time(m.end))" : "in \(f.say(.now).0)").type(15, 600, Look.cyan).fixedSize(); if let u = m.link { Link(destination: u) { Text("Join") }.buttonStyle(GlassButton(tint: Look.cyan)) } }.padding(.leading, 18).padding(.trailing, 9).frame(minHeight: 48).frame(maxWidth: Span.w - 12).fixedSize(horizontal: m.title.count < 22, vertical: true).piece("ahead", .card, r: 24)
+                }
+                if let t = f.hot ?? f.due.first { TaskRow(guy: guy, t: t, full: false).fixedSize().padding(.horizontal, 18).padding(.vertical, 9).piece("task", .card, r: 24) }
+                Notes(guy: guy, r: 22)
+            } else { VStack(alignment: .leading, spacing: 10) { Text(guy.mode.title).type(22, 300); FullPane(guy: guy) }.frame(width: Span.w - 52, alignment: .leading).padding(22).piece("pane", .card, r: 26) }
+        }.frame(width: Span.w, alignment: .top)
+    }
+    /// How far round each rim goes. Nothing recorded means an empty rim.
+    private func part(_ m: WidgetMode) -> Double {
+        switch m {
+        case .now: return f.cur != nil ? 1 : max(0, 1 - (f.minsToNext ?? 60) / 60)
+        case .tasks: let n = f.done + f.due.count; return n == 0 ? 0 : Double(f.done) / Double(n)
+        case .day: let h = Calendar.current.component(.hour, from: guy.now); return h <= 6 ? 0 : min(1, Double(f.hours.filter { $0 >= 6 && $0 < h }.count) / Double(h - 6))
+        case .fitness: return min(1, Double(Set(f.week.map { Day($0.start) }).count) / 7)
+        case .income: return 0   // no target to fill towards
+        case .life: let g = guy.pacing; return g.isEmpty ? 0 : g.reduce(0) { $0 + min(1, $1.1.have / $1.1.target) } / Double(g.count)
+        }
+    }
+    private func disc(_ m: WidgetMode, _ d: CGFloat) -> some View {
+        let s = f.say(m), hot = m == .tasks && f.hot != nil, c = hot ? Look.ember : Look.cyan
+        return Button { go(guy, m) } label: {
+            VStack(spacing: 3) {
+                Image(systemName: m.icon).font(.system(size: 18, weight: .regular)).foregroundStyle(c).frame(height: 22)
+                Text(s.0).font(.system(size: 15.5, weight: .semibold).width(.condensed)).foregroundStyle(hot ? Look.ember : Look.ink).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                Text(m == .now ? "Next" : m.title).type(12, 500, Look.soft)
+            }.frame(width: d - 18).frame(width: d, height: d)
+                .overlay { ZStack { Circle().stroke(Look.ink.opacity(0.18), lineWidth: 3); Circle().trim(from: 0, to: part(m)).stroke(c, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)) }.padding(5) }.contentShape(Circle())
+        }.buttonStyle(PieceButton(r: d / 2)).piece("o-\(m.rawValue)", .card, r: d / 2).accessibilityLabel("\(m.title), \(s.0) \(s.1)")
+    }
+    private func small(_ m: WidgetMode) -> some View {
+        let on = guy.mode == m
+        return Button { go(guy, on ? .now : m) } label: { Image(systemName: m.icon).font(.system(size: 16, weight: .medium)).foregroundStyle(on ? Look.veil : m == f.urgent ? Look.cyan : Look.ink).frame(width: 45, height: 45).background { if on { Circle().fill(Look.cyan).padding(4) } }.contentShape(Circle()) }.buttonStyle(PieceButton(r: 23)).piece("s-\(m.rawValue)", .card, r: 23).help(m.title).accessibilityLabel(m.title).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// MARK: Horizon
+
+/// Everything along the bottom of the view, curving up a little at the ends. The rest of the screen stays yours.
+struct HorizonWidget: View {
+    @ObservedObject var guy: Guy; let f: Facts
+    #if os(macOS)
+    var body: some View {
+        VStack(spacing: 16) {
+            Spacer(minLength: 0)
+            if guy.mode != .now { VStack(alignment: .leading, spacing: 8) { HStack { Text(guy.mode.title).type(20, 300); Spacer(); Button("Close") { go(guy, .now) }.buttonStyle(WordButton()).padding(.vertical, -5) }; FullPane(guy: guy) }.frame(width: 400, alignment: .leading).padding(20).modifier(Hud(guy: guy, id: "pane", r: 18)) }
+            else {
+                HStack(alignment: .bottom, spacing: 14) {
+                    if let m = f.cur ?? f.next, let u = m.link, f.cur != nil || (f.minsToNext ?? 999) <= 60 { HStack(spacing: 14) { Text(m.title).type(18, 300).lineLimit(1); Link(destination: u) { Text("Join") }.buttonStyle(GlassButton(tint: Look.cyan)) }.frame(maxWidth: 330).fixedSize().padding(.leading, 18).padding(.trailing, 10).frame(height: 52).modifier(Hud(guy: guy, id: "ahead", r: 14)) }
+                    if let t = f.hot ?? f.due.first { TaskRow(guy: guy, t: t, full: false).fixedSize().padding(.horizontal, 16).padding(.vertical, 8).modifier(Hud(guy: guy, id: "task", r: 14)) }
+                    Notes(guy: guy)
+                }
+            }
+            HStack(alignment: .bottom, spacing: 12) {
+                tile(.now, 26); tile(.tasks, 10); tile(.day, 0)
+                VStack(spacing: 8) { Dial(guy: guy, f: f, d: 168).padding(5).modifier(Hud(guy: guy, id: "dial", r: 100)); HStack(spacing: 4) { Text(guy.now, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day()).type(14.5, 600, Look.soft); Gear(guy: guy) }.padding(.leading, 16).padding(.trailing, 6).frame(height: 32).modifier(Hud(guy: guy, id: "date", r: 16)) }
+                tile(.fitness, 0); tile(.income, 10); tile(.life, 26)
+            }
+        }.padding(.horizontal, 16).padding(.bottom, 18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+    private func tile(_ m: WidgetMode, _ up: CGFloat) -> some View {
+        let on = m != .now && guy.mode == m, s = f.say(m), hot = m == .tasks && f.hot != nil
+        return Button { go(guy, on ? .now : m) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) { Image(systemName: m.icon).font(.system(size: 12, weight: .medium)); Text(m == .now ? (f.cur != nil ? "Now" : "Next") : m.title).type(13, 600, on ? Look.cyan : Look.soft) }.foregroundStyle(on ? Look.cyan : Look.soft)
+                Text(s.0).font(.system(size: 19, weight: .medium).width(.condensed)).foregroundStyle(hot ? Look.ember : Look.ink).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                Spacer(minLength: 0)
+                if m == .now { let n = f.cur != nil ? 12 : max(0, Int(((60 - (f.minsToNext ?? 60)) / 5).rounded(.down))); Blocks(k: (0..<12).map { $0 < n ? Look.cyan : nil }) } else { Graph(guy: guy, f: f, m: m) }   // the last hour before it, in fives
+            }.frame(width: 134, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 11).frame(height: 92).overlay(alignment: .top) { if on { Capsule().fill(Look.cyan).frame(width: 34, height: 2.5) } }.contentShape(Rectangle())
+        }.buttonStyle(PieceButton()).modifier(Hud(guy: guy, id: m.rawValue, r: 14)).padding(.bottom, up).accessibilityLabel("\(m.title), \(s.0) \(s.1)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+    #else
+    var body: some View { CoreWidget(guy: guy, f: f) }   // a phone has no bottom edge to spare
+    #endif
 }
 
 // MARK: Street

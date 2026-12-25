@@ -81,7 +81,7 @@ final class GlassView: NSView {
         let c = NSColor(Look.cyan), dots = Look.theme == .mind
         let loose = Look.theme.loose; holder.layer?.mask = loose ? twin : mask; twin.frame = bounds
         for l in [tint, fine, bright] { l.isHidden = loose }; for l in [bareTint, cardTint, edges] { l.isHidden = !loose }
-        bareMask.shadowRadius = Look.bareFeather; bareTint.shadowRadius = Look.bareFeather; bareTint.shadowColor = NSColor(Look.veil).cgColor; cardTint.fillColor = NSColor(Look.veil).cgColor; edges.strokeColor = NSColor(white: 1, alpha: Look.edge).cgColor
+        bareMask.shadowRadius = Look.bareFeather; bareTint.shadowRadius = Look.bareFeather; bareTint.shadowColor = NSColor(Look.veil).cgColor; cardTint.fillColor = NSColor(Look.veil).cgColor; edges.strokeColor = NSColor(Look.rim).withAlphaComponent(Look.edge).cgColor
         if !loose { pieces = [] }
         tint.shadowColor = NSColor(Look.veil).cgColor
         for (l, a, w) in [(fine, 0.45, 0.9), (bright, 1.0, 1.5)] as [(CAShapeLayer, CGFloat, CGFloat)] { l.fillColor = dots ? c.withAlphaComponent(a).cgColor : nil; l.strokeColor = dots ? nil : c.withAlphaComponent(a).cgColor; l.lineWidth = w; l.shadowColor = c.cgColor }

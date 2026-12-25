@@ -9,7 +9,7 @@ final class HostView<V: View>: NSHostingView<V> { override func acceptsFirstMous
 struct Dressed: ViewModifier { @ObservedObject var guy: Guy; func body(content: Content) -> some View { content.id(guy.theme).environment(\.colorScheme, .dark) } }
 
 /// Core fills the screen with separate pieces; the others hang from the top of a small window.
-struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Content) -> some View { content.padding(.top, guy.theme == .core ? 0 : 20) } }
+struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Content) -> some View { content.padding(.top, guy.theme.wide ? 0 : 20) } }
 
 @MainActor final class App: NSObject, NSApplicationDelegate {
     var guy: Guy!, host: PhoneHost!, notch: FloatPanel!, widget: FloatPanel!, notchGlass: GlassView!, widgetGlass: GlassView!, watch: Timer?, dragged: Any?, menu: NSStatusItem?
@@ -88,7 +88,7 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
     private func widgetLevel() { widget.level = onTop ? .floating : .init(Int(CGWindowLevelForKey(.desktopIconWindow)) + 1) }
     private func placeWidget() {
         // Pieces sit round the edge of the screen, clear of the menu bar and the Dock.
-        if Look.theme == .core { widget.setFrame((NSScreen.screens.first ?? NSScreen.main!).visibleFrame, display: true); return }
+        if Look.theme.wide { widget.setFrame((NSScreen.screens.first ?? NSScreen.main!).visibleFrame, display: true); return }
         widget.setContentSize(NSSize(width: wW, height: wH))
         let d = UserDefaults.standard, saved = d.string(forKey: "widgetTop").map(NSPointFromString).map { NSPoint(x: $0.x, y: $0.y - wH) } ?? d.string(forKey: "widgetAt").map(NSPointFromString).map { NSPoint(x: $0.x, y: $0.y + 760 - wH) }
         if let s = saved, NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSPoint(x: s.x + wW / 2, y: s.y + wH - 60)) }) { widget.setFrameOrigin(s); return }
@@ -97,8 +97,9 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
     /// Drag the widget by its top strip, where the clock is.
     private func drag(_ e: NSEvent) -> NSEvent? {
         guard e.window === widget else { return e }
-        if Look.theme == .core { return carry(e) }
+        if Look.theme.wide { return carry(e) }
         switch e.type {
+        case .leftMouseDown where Look.theme == .orbit: if let p = widgetGlass.piece(at: CGPoint(x: e.locationInWindow.x, y: wH - e.locationInWindow.y)), p.id == "date", e.locationInWindow.x < p.rect.maxX - 44 { grab = (NSEvent.mouseLocation, widget.frame.origin) }
         case .leftMouseDown: if e.locationInWindow.y > wH - (Look.theme == .halo ? 74 : 108), e.locationInWindow.x > (Look.theme == .halo ? 30 : Look.theme == .signal ? 170 : 130), e.locationInWindow.x < wW - 80 { grab = (NSEvent.mouseLocation, widget.frame.origin) }
         case .leftMouseDragged: if let (m, o) = grab { let p = NSEvent.mouseLocation; widget.setFrameOrigin(NSPoint(x: o.x + p.x - m.x, y: o.y + p.y - m.y)); return nil }
         default: if grab != nil { grab = nil; UserDefaults.standard.set(NSStringFromPoint(NSPoint(x: widget.frame.minX, y: widget.frame.maxY)), forKey: "widgetTop") }
@@ -110,13 +111,13 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
     private func carry(_ e: NSEvent) -> NSEvent? {
         let m = e.locationInWindow, at = CGPoint(x: m.x, y: widget.frame.height - m.y)
         switch e.type {
-        case .leftMouseDown: held = widgetGlass.piece(at: at).flatMap { p in p.id == "pane" && at.y > p.rect.minY + 46 || p.id == "hour" && at.y > p.rect.minY + 30 ? nil : (p.id, m, guy.spots[p.id] ?? .zero, p.rect, false) }
+        case .leftMouseDown: held = widgetGlass.piece(at: at).flatMap { p in p.id == "pane" && at.y > p.rect.minY + 46 || p.id == "hour" && at.y > p.rect.minY + 30 ? nil : (p.id, m, guy.spots[Look.spot(p.id)] ?? .zero, p.rect, false) }
         case .leftMouseDragged:
             guard var h = held else { return e }
             if !h.moved, hypot(m.x - h.from.x, m.y - h.from.y) < 6 { return nil }
             h.moved = true; held = h; widgetGlass.stiff = true
             let z = widget.frame.size, dx = min(max(m.x - h.from.x, 6 - h.rect.minX), z.width - 6 - h.rect.maxX), dy = min(max(h.from.y - m.y, 6 - h.rect.minY), z.height - 6 - h.rect.maxY)
-            guy.spots[h.id] = CGSize(width: h.was.width + dx, height: h.was.height + dy); return nil
+            guy.spots[Look.spot(h.id)] = CGSize(width: h.was.width + dx, height: h.was.height + dy); return nil
         default:
             guard let h = held else { return e }
             held = nil; guard h.moved else { return e }
@@ -126,7 +127,8 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
         }
         return e
     }
-    @objc func tidy() { guy.spots = [:]; guy.keepSpots() }
+    private var moved: [String] { guy.spots.keys.filter { Look.theme == .core ? !$0.contains(".") : $0.hasPrefix(Look.theme.rawValue + ".") } }
+    @objc func tidy() { for k in moved { guy.spots[k] = nil }; guy.keepSpots() }
 
     /// Changes clothes, live.
     private func dress() {
@@ -189,7 +191,7 @@ extension App: NSMenuDelegate {
         for (t, a, on) in [("Talk to GUY  \(guy.keyLabel)", #selector(call), false), ("What's this?  ⌥⇧E", #selector(explain), false), ("Hands-free", #selector(flipHands), guy.wakeOn), ("Listen in on what's playing", #selector(flipOver), over.on), ("Show the widget", #selector(flipWidget), widget.isVisible), ("Keep the widget on top", #selector(flipTop), onTop), ("Settings…", #selector(settings), false)] { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off }
         let l = NSMenuItem(title: "Look", action: nil, keyEquivalent: ""), lm = NSMenu(); l.submenu = lm; m.insertItem(l, at: 6)
         for t in Theme.allCases { let i = lm.addItem(withTitle: t.title, action: #selector(pickTheme), keyEquivalent: ""); i.target = self; i.representedObject = t.rawValue; i.state = Look.theme == t ? .on : .off }
-        if Look.theme == .core, !guy.spots.isEmpty { m.insertItem(withTitle: "Put the pieces back", action: #selector(tidy), keyEquivalent: "", at: 6).target = self }
+        if Look.theme.wide, !moved.isEmpty { m.insertItem(withTitle: "Put the pieces back", action: #selector(tidy), keyEquivalent: "", at: 6).target = self }
         m.addItem(.separator()); m.addItem(withTitle: "Quit GUY", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 }

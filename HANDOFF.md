@@ -34,3 +34,5 @@ Read `PLAN.md` for the design and the rules. This file is the state of things.
 
 ## Not done
 See "Waiting on the owner" in `PLAN.md`.
+- Voice: "GUY Daniel" is chosen. "GUY Daniel Deep", "Close", "Suit" and "Crisp" are the same ready-made Kokoro voice reshaped with Voicebox effects; the speeds are in `Voice.pace`. Voicebox refuses blended Kokoro voices.
+- Looks: `Theme.kin` says which older look a blue one borrows type and buttons from. `Theme.wide` looks fill the screen; the rest are one group you drag.

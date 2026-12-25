@@ -1,7 +1,7 @@
-/// GUY's nine bodies. Each is an instrument made of light, never a cartoon: thin lines, real depth, slow movement.
+/// GUY's bodies. Each is an instrument made of light, never a cartoon: thin lines, real depth, slow movement.
 /// p = time, sound level, slow phase, pixels. g = where he's looking, blink. m = listening, thinking, speaking, pushing (0 to 1).
 enum Faces {
-    static let src = """
+    private static let base = """
     #include <metal_stdlib>
     using namespace metal;
     struct U { float4 p, g, m; };
@@ -185,4 +185,12 @@ enum Faces {
     }
     fragment float4 f_mind(P in [[stage_in]], float2 c [[point_coord]]) { float k = smoothstep(1., .25, length(c * 2. - 1.)); float3 l = in.col * k; return float4(l, max(l.r, max(l.g, l.b)) * .62); }
     """
+
+    /// The blue looks wear the same two faces as Core and Signal, in their own light.
+    static let src: String = {
+        func part(_ n: String) -> String { let a = base.range(of: "fragment float4 f_\(n)(")!; return String(base[a.lowerBound..<base.range(of: "\n}", range: a.upperBound..<base.endIndex)!.upperBound]) }
+        func dial(_ n: String, _ c: String, _ w: String, _ r: String) -> String { part("core").replacingOccurrences(of: "f_core", with: "f_\(n)").replacingOccurrences(of: "float3(.34, .92, .82)", with: "float3(\(c))").replacingOccurrences(of: "float3(.92, 1., .98)", with: "float3(\(w))").replacingOccurrences(of: "float3(1., .27, .32)", with: "float3(\(r))") }
+        let bars = part("signal").replacingOccurrences(of: "f_signal", with: "f_cobalt").replacingOccurrences(of: "float3(1., .86, .19)", with: "float3(.55, .80, 1.)")
+        return [base, dial("reactor", ".22, .64, 1.", ".90, .96, 1.", ".60, .84, 1."), dial("orbit", ".40, .86, 1.", ".94, .99, 1.", ".75, .95, 1."), dial("horizon", ".50, .68, 1.", ".93, .96, 1.", ".78, .87, 1."), bars].joined(separator: "\n")
+    }()
 }

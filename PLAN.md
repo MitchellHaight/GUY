@@ -7,7 +7,7 @@ Status lives in HANDOFF.md.
 One character on the owner's Mac who knows their tasks, meetings, hours, workouts and income from real data, comes out of the notch when called, and says the true thing like a brother would.
 
 ## Look: things seen through AR glasses
-Sleek, realistic, close to Jarvis. Nothing cartoonish, no characters, nothing that bounces. Every piece sits on its own smoked glass so it reads over any window. Core is the default: separate readings round the edge of the view, the middle left clear. Every gauge shows a real number. The owner picks the look; the ones not picked go afterwards.
+Sleek, realistic, close to Jarvis. Nothing cartoonish, no characters, nothing that bounces. Every piece sits on its own smoked glass so it reads over any window. The blue four (Reactor, Cobalt, Orbit, Horizon) came from the owner's two favourites, Core and Signal: blue glass at 90%, every colour at least 4.5 to 1 against it even over a white page, one accent for things to press, a light-up under the pointer, and solid glass when Reduce Transparency or Increase Contrast is on (from Apple's guidelines). Core is the default: separate readings round the edge of the view, the middle left clear. Every gauge shows a real number. The owner picks the look; the ones not picked go afterwards.
 
 ## Shape of the code
 - `Sources/GuyCore`: no UI. SQLite store, push streaks, hour log, workouts, income sums, next-meeting logic, wake phrase, quick answers, brain clients, reply parser. Unit tested.

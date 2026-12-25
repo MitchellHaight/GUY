@@ -40,7 +40,7 @@ struct NotchView: View {
     }
     // MARK: The loose looks: the same words and cards, as separate pieces hanging below the notch
     private var loose: some View {
-        Group { switch Look.theme { case .core: core; case .street: street; case .signal: signal; case .halo: halo; default: depth } }
+        Group { switch Look.theme { case .core: core; case .street: street; case .signal: signal; case .halo: halo; case .reactor: core; case .cobalt: signal; case .orbit: orbit; case .horizon: horizon; default: depth } }
             .padding(.top, 50).frame(width: 720, alignment: .top).opacity(here || still ? 1 : 0)
             .onChange(of: guy.out, initial: true) { _, o in withAnimation(o ? .easeOut(duration: 0.30) : .easeIn(duration: 0.14)) { here = o } }
     }
@@ -81,6 +81,25 @@ struct NotchView: View {
             HStack(spacing: 10) { him(46); Text(status).type(17, 300); controls.padding(.leading, 10) }.padding(.leading, 8).padding(.trailing, 20).frame(height: 56).piece("top", .card, r: 28)
             if !line.isEmpty || guy.typing { VStack(alignment: .leading, spacing: 12) { if !line.isEmpty { words(25) }; if guy.typing { field.frame(width: 440) } }.padding(.horizontal, 26).padding(.vertical, 18).frame(maxWidth: 580).fixedSize(horizontal: false, vertical: true).piece("say", .card, r: 28) }
             if guy.card != .none { card.padding(.horizontal, 24).padding(.vertical, 18).frame(width: wide ? 580 : 420, alignment: .leading).piece("card", .card, r: 28) }
+        }
+    }
+    /// The dial by itself, and the words hanging under it.
+    private var orbit: some View {
+        VStack(spacing: 10) {
+            him(150).padding(4).piece("him", .card, r: 80)
+            HStack(spacing: 14) { Text(status).type(15, 600, tone); controls }.padding(.horizontal, 20).frame(height: 40).piece("top", .card, r: 20)
+            if !line.isEmpty || guy.typing { VStack(spacing: 12) { if !line.isEmpty { words(27, .center) }; if guy.typing { field.frame(width: 420) } }.padding(.horizontal, 28).padding(.vertical, 18).frame(maxWidth: 560).fixedSize(horizontal: false, vertical: true).piece("say", .card, r: 28) }
+            if guy.card != .none { card.padding(.horizontal, 24).padding(.vertical, 18).frame(width: wide ? 620 : 440, alignment: .leading).piece("card", .card, r: 28) }
+        }
+    }
+    /// One long line of glass, the way a caption sits in a pair of glasses.
+    private var horizon: some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 18) {
+                him(96)
+                VStack(alignment: .leading, spacing: 6) { HStack { Text(status).type(15, 600, tone); Spacer(); controls }; words(26); if guy.typing { field } }.padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.leading, 14).padding(.trailing, 26).padding(.vertical, 10).frame(width: 700).piece("say", .card, r: 20)
+            if guy.card != .none { card.padding(.horizontal, 22).padding(.vertical, 16).frame(width: wide ? 700 : 480, alignment: .leading).piece("card", .card, r: 20) }
         }
     }
     private var halo: some View {
