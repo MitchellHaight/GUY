@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import ApplicationServices
 import GuyCore
 import SwiftUI
@@ -84,11 +85,12 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
 /// Hands-free: does things on the Mac when told. Every single step passes the Gate first.
 @MainActor final class Hands {
     let guy: Guy, stage: Stage; private let brain = Brain(); private var job: Task<Void, Never>?, waiting: (verb: String, what: String, go: CheckedContinuation<Bool, Never>)?, answer: CheckedContinuation<String?, Never>?
-    private var monitors: [Any] = [], lastUse = Date(), clock: Timer?, tags: NSPanel?, grid: CGRect?, numbered = false, refused = false, sign: NSPanel?
+    private var monitors: [Any] = [], lastUse = Date(), clock: Timer?, tags: NSPanel?, grid: CGRect?, numbered = false, refused = false, sign: NSPanel?, outside: AnyCancellable?
     var working: Bool { job != nil }
     private(set) var steps: [String] = []
     init(_ g: Guy, _ s: Stage) {
         guy = g; stage = s
+        outside = g.$out.removeDuplicates().sink { [weak self] _ in DispatchQueue.main.async { self?.mark() } }   // while he's out, his own card says it
         g.hands = { [weak self] in self?.turn($0) }; g.command = { [weak self] in self?.heard($0) ?? false }
         g.useMac = { [weak self] in self?.start($0) ?? false }
         g.ears.sure = { [weak self] t in guard let s = self, s.guy.wakeOn, let m = Moves.parse(t, numbered: s.numbered || s.grid != nil) else { return false }; switch m { case .open, .quit, .type, .search, .click: return false; default: return true } }
@@ -222,7 +224,7 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
     /// Always in sight under the notch while the mode is on, so you never have to wonder whether he can hear you.
     func mark() {
         (NSApp.delegate as? App)?.icon(guy.wakeOn)
-        guard guy.wakeOn else { sign?.orderOut(nil); return }
+        guard guy.wakeOn, !guy.out else { sign?.orderOut(nil); return }
         let p = sign ?? { let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false); p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false; p.ignoresMouseEvents = true; p.level = .statusBar; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; p.isReleasedWhenClosed = false; sign = p; return p }()
         let v = NSHostingView(rootView: HandsSign(state: waiting != nil || answer != nil ? .waiting : working ? .working : .ready, phrase: guy.phrase)), z = v.fittingSize, n = Notch.place()
         p.contentView = v; p.setFrame(NSRect(x: n.rect.midX - z.width / 2, y: n.screen.visibleFrame.maxY - z.height - 4, width: z.width, height: z.height), display: true); p.orderFrontRegardless()
@@ -235,6 +237,7 @@ struct Scene { var app = "", bundle = "", title = "", things: [Thing] = [], word
     }
     private func showTags(_ only: Set<Int>?) { guard let r = stage as? RealStage else { numbered = true; return }; grid = nil; numbered = true; let l = r.boxes.filter { only?.contains($0.0) ?? true }; let p = panel(); p.contentView = NSHostingView(rootView: NumberTags(l: l)); p.orderFrontRegardless() }
     private func showGrid(_ r: CGRect) { numbered = false; grid = r; let p = panel(); p.contentView = NSHostingView(rootView: GridTags(r: r)); p.orderFrontRegardless() }
+    var panels: [(NSPanel, String)] { [sign.map { ($0, "sign") }, tags.map { ($0, "tags") }].compactMap { $0 } }
     func hideTags() { numbered = false; grid = nil; tags?.orderOut(nil) }
 }
 struct HandsSign: View {

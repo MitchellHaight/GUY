@@ -134,7 +134,7 @@ struct Room: ViewModifier { @ObservedObject var guy: Guy; func body(content: Con
 
     // MARK: For test runs
     func where_() -> String { "notch window \(notch.isVisible ? "up" : "away") at \(notch.frame), level \(notch.level.rawValue); widget \(widget.isVisible ? "up" : "away") at \(widget.frame), level \(widget.level.rawValue)" }
-    func shoot(_ p: String) { for (w, n) in [(notch!, "notch"), (widget!, "widget")] where w.isVisible { Snapshots.shot(w.contentView!, "\(p)-\(n).png") } }
+    func shoot(_ p: String) { for (w, n) in [(notch!, "notch"), (widget!, "widget")] + (arms?.panels ?? []) where w.isVisible { Snapshots.shot(w.contentView!, "\(p)-\(n).png") } }
 
     // MARK: Menus
     private func buildMenus() {
