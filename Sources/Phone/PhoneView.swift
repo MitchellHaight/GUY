@@ -9,6 +9,43 @@ struct PhoneView: View {
     var words: String { guy.reply.isEmpty ? guy.heard : guy.reply }
     var tone: Color { switch guy.mood { case .pushing: Look.ember; case .thinking: Look.amber; default: Look.cyan } }
     var body: some View {
+        Group { if Look.theme.loose { pieces } else { framed } }
+            .background { ZStack { Color.black; RadialGradient(colors: [Look.cyan.opacity(0.10), .clear], center: UnitPoint(x: 0.5, y: 0.2), startRadius: 10, endRadius: 330); LinearGradient(colors: [.clear, Look.veil.opacity(0.9)], startPoint: .center, endPoint: .bottom) }.ignoresSafeArea() }
+            .animation(.easeInOut(duration: 0.3), value: words.isEmpty).animation(.easeInOut(duration: 0.25), value: typing)
+            .id(guy.theme)
+            .onChange(of: guy.card) { _, c in withAnimation(.easeInOut(duration: 0.28)) { switch c { case .none: break; case .morning: guy.mode = .now; case .tasks: guy.mode = .tasks; case .agenda(let d): guy.viewDay = d; guy.mode = .day; case .income: guy.mode = .income; case .fitness: guy.mode = .fitness; case .hour(let d, _): guy.viewDay = d; guy.mode = .day } } }
+            .sheet(isPresented: $settings) { PhoneSettings(guy: guy, link: link) }
+            .onAppear { guy.openSettings = { settings = true } }
+    }
+    /// The same pieces as on the Mac's desktop. What he says comes in above them; talking and typing are under the thumb.
+    private var pieces: some View {
+        VStack(spacing: 0) {
+            HStack { Button { settings = true } label: { HStack(spacing: 7) { Circle().fill(link.state == .on ? Look.cyan : Look.ink.opacity(0.35)).frame(width: 6, height: 6); Text(link.state == .unpaired ? "Pair with your Mac" : link.state == .on ? "Mac connected" : status).type(13.5, 500, link.state == .unpaired ? Look.cyan : Look.soft) }.frame(minHeight: 36).contentShape(Rectangle()) }.buttonStyle(.plain); Spacer() }.padding(.horizontal, 22)
+            ScrollViewReader { p in
+                ScrollView {
+                    VStack(spacing: 7) {
+                        if guy.problem != nil || !words.isEmpty || guy.out { said2.id("said").transition(.opacity) }
+                        LooseWidget(guy: guy)
+                    }.padding(.top, 4).padding(.bottom, 24).frame(maxWidth: .infinity)
+                }.scrollIndicators(.never).scrollDismissesKeyboard(.interactively).onChange(of: words) { withAnimation(.easeInOut(duration: 0.25)) { p.scrollTo("said", anchor: .top) } }
+            }.mask(VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 20) })
+            HStack(spacing: 14) {
+                VStack(spacing: 6) {
+                    TextField("", text: $line, prompt: Text("Tell him something").foregroundStyle(Look.faint)).textFieldStyle(.plain).type(17).focused($typing).submitLabel(.send).onSubmit(send).accessibilityLabel("Type to GUY")
+                    Underline(on: typing)
+                }
+                Button { typing = false; guy.hotkeyPressed() } label: { OrbView(mood: guy.mood, level: { [guy] in guy.mood == .listening ? guy.ears.level : guy.voice.level }, fps: guy.out ? 60 : 30).frame(width: 84, height: 84).contentShape(Circle()) }.buttonStyle(.plain).accessibilityLabel(guy.out ? "Stop" : "Talk to GUY")
+            }.padding(.leading, 24).padding(.trailing, 14).padding(.bottom, 2)
+        }
+    }
+    private var said2: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack { Text(guy.mood == .idle && !guy.out ? "GUY" : label).type(13.5, 600, tone); Spacer(); Button("Done") { typing = false; guy.dismiss(); guy.reply = ""; guy.heard = "" }.buttonStyle(WordButton()).padding(.vertical, -7) }
+            if let q = guy.problem { Text(q).type(15, 500, Look.amber).fixedSize(horizontal: false, vertical: true) }
+            if !words.isEmpty { Text(words).type(words.count > 110 ? 18 : 22, 300, guy.reply.isEmpty ? Look.soft : Look.ink).lineSpacing(Look.theme == .street ? -4 : 2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+        }.padding(.horizontal, 20).padding(.vertical, 15).frame(width: Span.w - 4, alignment: .leading).piece("said", .card, r: 24)
+    }
+    private var framed: some View {
         VStack(spacing: 0) {
             top
             if !typing {
@@ -24,12 +61,6 @@ struct PhoneView: View {
             if !typing { Tabs(mode: $guy.mode).padding(.horizontal, 18).padding(.top, 10) }
             ask
         }
-        .background { ZStack { Color.black; RadialGradient(colors: [Look.cyan.opacity(0.10), .clear], center: UnitPoint(x: 0.5, y: 0.2), startRadius: 10, endRadius: 330); LinearGradient(colors: [.clear, Look.veil.opacity(0.9)], startPoint: .center, endPoint: .bottom) }.ignoresSafeArea() }
-        .animation(.easeInOut(duration: 0.3), value: words.isEmpty).animation(.easeInOut(duration: 0.25), value: typing)
-        .id(guy.theme)
-        .onChange(of: guy.card) { _, c in withAnimation(.easeInOut(duration: 0.28)) { switch c { case .none: break; case .morning: guy.mode = .now; case .tasks: guy.mode = .tasks; case .agenda(let d): guy.viewDay = d; guy.mode = .day; case .income: guy.mode = .income; case .fitness: guy.mode = .fitness; case .hour(let d, _): guy.viewDay = d; guy.mode = .day } } }
-        .sheet(isPresented: $settings) { PhoneSettings(guy: guy, link: link) }
-        .onAppear { guy.openSettings = { settings = true } }
     }
     private var orb: CGFloat { words.isEmpty ? 218 : 164 }
     private var top: some View {

@@ -49,6 +49,16 @@ struct PieceBack: View {
     }
 }
 
+/// The time with an ordinary space. The system writes a special narrow one that some fonts on a phone draw far too wide.
+func clock(_ d: Date) -> String { d.formatted(.dateTime.hour().minute()).replacingOccurrences(of: "\u{202F}", with: " ") }
+/// How wide the desktop pieces are: fixed on the Mac, the screen's width on a phone.
+@MainActor enum Span {
+    #if os(macOS)
+    static let w: CGFloat = 392
+    #else
+    static var w: CGFloat { min(UIScreen.main.bounds.width, 440) - 18 }
+    #endif
+}
 /// The few numbers the loose looks show at a glance. Only what's really recorded.
 @MainActor struct Facts {
     let open: [TaskItem], due: [TaskItem], done: Int, hours: Set<Int>, week: [Workout], income: String?, next: Meeting?, cur: Meeting?, guy: Guy
@@ -114,7 +124,7 @@ struct Notes: View {
     @ObservedObject var guy: Guy; var r: CGFloat = 14
     var body: some View {
         if let p = guy.problem ?? (guy.connected ? guy.calendarProblem : nil) { Text(p).type(14, 550, Look.amber).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.vertical, 11).modifier(NoteBack(id: "problem", r: r)) }
-        if guy.mode == .now, let h = guy.openHour { HourAsk(guy: guy, day: h.0, hour: h.1, guess: h.2).id(h.1).frame(width: Look.theme == .street ? 324 : 300).padding(.horizontal, 16).padding(.vertical, 12).modifier(NoteBack(id: "hour", r: r)) }
+        if guy.mode == .now, let h = guy.openHour { HourAsk(guy: guy, day: h.0, hour: h.1, guess: h.2).id(h.1).frame(width: Look.theme == .street ? Span.w - 68 : 300).padding(.horizontal, 16).padding(.vertical, 12).modifier(NoteBack(id: "hour", r: r)) }
     }
 }
 
@@ -128,7 +138,7 @@ struct StreetWidget: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
                 Him(guy: guy, size: 74)
-                VStack(alignment: .leading, spacing: -4) { Text(guy.now, format: .dateTime.hour().minute()).type(44, 200).monospacedDigit(); Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(15, 500, Look.soft) }
+                VStack(alignment: .leading, spacing: -4) { Text(clock(guy.now)).type(44, 200).monospacedDigit(); Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(15, 500, Look.soft) }
                 Spacer(minLength: 0); Gear(guy: guy)
             }
             HStack(spacing: 0) { ForEach(WidgetMode.allCases, id: \.self) { way($0) } }
@@ -139,9 +149,9 @@ struct StreetWidget: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 8).inner(12)
                 }
                 Notes(guy: guy, r: 12)
-                DayMap(guy: guy, f: f).frame(width: 372, height: 186).padding(.horizontal, -8).padding(.vertical, -4)
+                DayMap(guy: guy, f: f).frame(width: Span.w - 20, height: 186).padding(.horizontal, -8).padding(.vertical, -4)
             } else { FullPane(guy: guy).frame(maxWidth: .infinity, alignment: .leading).padding(16).inner(12) }
-        }.frame(width: 356, alignment: .topLeading).padding(16).piece("all", .card, r: 24)
+        }.frame(width: Span.w - 36, alignment: .topLeading).padding(16).piece("all", .card, r: 24)
     }
     private func way(_ m: WidgetMode) -> some View {
         let on = guy.mode == m
@@ -223,7 +233,7 @@ struct SignalWidget: View {
         VStack(alignment: .trailing, spacing: 5) {
             HStack(spacing: 8) {
                 Him(guy: guy, size: 40)
-                Text(guy.now, format: .dateTime.hour().minute()).type(22, 300).monospacedDigit()
+                Text(clock(guy.now)).type(22, 300).monospacedDigit()
                 Text(guy.now, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day()).type(15, 500, Look.soft)
                 Gear(guy: guy).padding(.leading, 2)
             }.padding(.leading, 9).padding(.trailing, 11).frame(height: 54).piece("top", .card, r: 27)
@@ -234,7 +244,7 @@ struct SignalWidget: View {
             }
             ForEach(guy.mode == .now ? WidgetMode.allCases : [guy.mode], id: \.self) { m in
                 if m == guy.mode, m != .now {
-                    VStack(alignment: .leading, spacing: 14) { row(m, true); FullPane(guy: guy) }.frame(width: 336, alignment: .leading).padding(.horizontal, 22).padding(.top, 15).padding(.bottom, 22).piece(m.rawValue, .card, r: 28)
+                    VStack(alignment: .leading, spacing: 14) { row(m, true); FullPane(guy: guy) }.frame(width: Span.w - 52, alignment: .leading).padding(.horizontal, 22).padding(.top, 15).padding(.bottom, 22).piece(m.rawValue, .card, r: 28)
                 } else {
                     HStack(spacing: 0) {
                         Button { go(guy, guy.mode == m ? .now : m) } label: { row(m, false).padding(.leading, 18).padding(.trailing, link(m) == nil ? 19 : 12).frame(height: 48).contentShape(Capsule()) }.buttonStyle(.plain)
@@ -243,7 +253,7 @@ struct SignalWidget: View {
                 }
             }
             Notes(guy: guy, r: 24)
-        }.frame(width: 384, alignment: .topTrailing)
+        }.frame(width: Span.w - 8, alignment: .topTrailing)
     }
     private func dot(_ m: WidgetMode) -> some View { Circle().fill(m == .tasks && f.hot != nil ? Look.ember : Look.cyan).frame(width: 9, height: 9) }
     private func link(_ m: WidgetMode) -> URL? { m == .now && (f.cur != nil || (f.minsToNext ?? 999) <= 60) ? (f.cur ?? f.next)?.link : nil }
@@ -264,14 +274,14 @@ struct SignalWidget: View {
 struct HaloWidget: View {
     @ObservedObject var guy: Guy; let f: Facts
     var body: some View {
-        let now = guy.mode == .now, d: CGFloat = now ? 322 : 168
+        let now = guy.mode == .now, d: CGFloat = now ? Span.w - 70 : 168
         VStack(spacing: now ? 2 : 10) {
             ZStack {
                 OrbView(mood: guy.out ? guy.mood : .idle, fps: guy.out ? 30 : 15).frame(width: d, height: d).allowsHitTesting(false)
                 DayDial(guy: guy, f: f, labels: now).frame(width: d, height: d)
                 Button { guy.summon() } label: {
                     VStack(spacing: now ? 2 : 0) {
-                        Text(guy.now, format: .dateTime.hour().minute()).type(now ? 58 : 26, 200).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                        Text(clock(guy.now)).type(now ? 58 : 26, 200).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                         if now {
                             Text(guy.now, format: .dateTime.weekday(.wide).month(.abbreviated).day()).type(15, 500, Look.soft)
                             if let m = f.cur ?? f.next { let s = f.say(.now); Text(f.cur != nil ? m.title : "\(m.title)").type(16, 600).lineLimit(1).padding(.top, 9); Text(f.cur != nil ? s.1 : (f.minsToNext ?? 999) < 60 ? "in \(s.0)" : Day(m.start) == guy.today ? "at \(s.0)" : "\(s.0) at \(Say.time(m.start))").type(14, 500, Look.cyan) }
@@ -284,8 +294,8 @@ struct HaloWidget: View {
             if now {
                 VStack(spacing: 10) { if let u = (f.cur ?? f.next)?.link, f.urgent == .now { Link(destination: u) { Text("Join the call").type(14.5, 600, Look.cyan).padding(.horizontal, 14).padding(.vertical, 5) } }; Notes(guy: guy, r: 24)
                     if let t = f.hot ?? f.due.first { TaskRow(guy: guy, t: t, full: false).fixedSize() } }.padding(.top, 4)
-            } else { Hair().frame(width: 344).padding(.top, 2); FullPane(guy: guy).frame(width: 344, alignment: .leading) }
-        }.frame(width: 372, alignment: .top).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 20).overlay(alignment: .topTrailing) { Gear(guy: guy).padding(10) }.piece("all", .card, r: 44)
+            } else { Hair().frame(width: Span.w - 48).padding(.top, 2); FullPane(guy: guy).frame(width: Span.w - 48, alignment: .leading) }
+        }.frame(width: Span.w - 20, alignment: .top).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 20).overlay(alignment: .topTrailing) { Gear(guy: guy).padding(10) }.piece("all", .card, r: 44)
     }
     /// How full each ring is. An empty one means there's nothing recorded, not that it's zero out of something.
     private func part(_ m: WidgetMode) -> Double {
@@ -303,7 +313,7 @@ struct HaloWidget: View {
             VStack(spacing: 6) {
                 ZStack { Circle().stroke(Look.ink.opacity(0.26), lineWidth: 2); Circle().trim(from: 0, to: part(m)).stroke(hot ? Look.ember : Look.cyan, style: StrokeStyle(lineWidth: 2.4, lineCap: .round)).rotationEffect(.degrees(-90)).shadow(color: Look.cyan.opacity(0.8), radius: 5); Image(systemName: m.icon).font(.system(size: 16, weight: .light)).foregroundStyle(on ? Look.cyan : Look.ink) }.frame(width: 44, height: 44)
                 Text(m == .now ? "Now" : s.0).type(12.5, on ? 600 : 500, on ? Look.ink : Look.soft).lineLimit(1).minimumScaleFactor(0.8)
-            }.frame(width: 74).padding(.vertical, 5).contentShape(Rectangle())
+            }.frame(width: (Span.w - 36) / 5).padding(.vertical, 5).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("\(m.title), \(s.0) \(s.1)").accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -333,17 +343,17 @@ struct DepthWidget: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Him(guy: guy, size: 74)
-                VStack(alignment: .leading, spacing: 0) { Text(guy.now, format: .dateTime.hour().minute()).type(46, 200).monospacedDigit(); Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(14.5, 500, Look.soft) }
+                VStack(alignment: .leading, spacing: 0) { Text(clock(guy.now)).type(46, 200).monospacedDigit(); Text(guy.now, format: .dateTime.weekday(.wide).month(.wide).day()).type(14.5, 500, Look.soft) }
                 Gear(guy: guy)
             }.padding(.leading, 10).padding(.trailing, 14).padding(.vertical, 4).piece("top", .card, r: 24).padding(.bottom, 6)
             ForEach(Array(behind.enumerated()), id: \.element) { i, m in   // furthest first
                 let far = CGFloat(behind.count - i), s = f.say(m)
                 Button { go(guy, m) } label: {
                     HStack(spacing: 8) { Text(m.title).type(16 - far * 0.7, 600); Spacer(); if m == .tasks, f.hot != nil { Circle().fill(Look.ember).frame(width: 7, height: 7) }; Text(m == .now && !s.1.isEmpty && f.cur == nil && guy.connected ? "\(s.1), \(s.0)" : s.0).type(16 - far * 0.7, 500, Look.soft).monospacedDigit().lineLimit(1) }
-                        .opacity(1 - Double(far) * 0.055).padding(.horizontal, 20).frame(width: 388 - far * 24, height: 43 - far * 2).contentShape(Rectangle())
+                        .opacity(1 - Double(far) * 0.055).padding(.horizontal, 20).frame(width: Span.w - 4 - far * 24, height: 43 - far * 2).contentShape(Rectangle())
                 }.buttonStyle(.plain).piece(m.rawValue, .back, r: 22 - far * 1.5).accessibilityLabel("\(m.title), \(s.0) \(s.1)")
             }
-            VStack(alignment: .leading, spacing: 14) { if guy.mode != .now { Text(guy.mode.title).type(24, 300) }; FullPane(guy: guy) }.frame(width: 340, alignment: .leading).padding(24).piece(guy.mode.rawValue, .card, r: 24)
-        }.frame(width: 392, alignment: .top)
+            VStack(alignment: .leading, spacing: 14) { if guy.mode != .now { Text(guy.mode.title).type(24, 300) }; FullPane(guy: guy) }.frame(width: Span.w - 48, alignment: .leading).padding(24).piece(guy.mode.rawValue, .card, r: 24)
+        }.frame(width: Span.w, alignment: .top)
     }
 }

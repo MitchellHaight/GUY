@@ -26,7 +26,7 @@ enum Theme: String, CaseIterable, Identifiable {
 }
 
 enum Look {
-    static var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .arc
+    static var theme: Theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .street
     private static func c(_ arc: UInt32, _ flight: UInt32, _ gold: UInt32, _ mind: UInt32, _ street: UInt32, _ signal: UInt32, _ halo: UInt32, _ depth: UInt32) -> Color {
         switch theme { case .arc: Color(arc); case .flight: Color(flight); case .gold: Color(gold); case .mind: Color(mind); case .street: Color(street); case .signal: Color(signal); case .halo: Color(halo); case .depth: Color(depth) }
     }

@@ -73,10 +73,10 @@ struct TasksPane: View {
 struct AnyStyle: ButtonStyle { let f: (Configuration) -> AnyView; init<S: ButtonStyle>(_ s: S) { f = { AnyView(s.makeBody(configuration: $0)) } }; func makeBody(configuration c: Configuration) -> some View { f(c) } }
 /// As tall as its contents, up to a limit, then it scrolls.
 struct Tall<C: View>: View {
-    let max: CGFloat; @ViewBuilder let content: C; @State private var h: CGFloat = 0
+    let max: CGFloat; var to: Int? = nil; @ViewBuilder let content: C; @State private var h: CGFloat = 0
     @Environment(\.still) var still
     var body: some View {
-        if still || !Device.mac { content } else { ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h = $0 } }.scrollIndicators(h > max ? .automatic : .never).frame(height: min(Look.theme.loose ? max * 0.8 : max, h)) }
+        if still || !Device.mac { content } else { ScrollViewReader { p in ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h = $0 } }.scrollIndicators(h > max ? .automatic : .never).frame(height: min(Look.theme.loose ? max * 0.8 : max, h)).onChange(of: h > 0, initial: true) { _, up in if up, let to { p.scrollTo(to, anchor: .center) } } } }
     }
 }
 
@@ -89,7 +89,7 @@ struct DayPane: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack { Button("Earlier") { step(-1) }.buttonStyle(WordButton()); Spacer(); Text(Say.day(d, today: guy.today).capitalized).type(18, 330); Spacer(); Button("Later") { step(1) }.buttonStyle(WordButton()) }
             Text(log.isEmpty ? (d > guy.today ? "What's booked." : "Nothing logged. \(Device.tap) an hour to write what you did.") : "\(log.count) hour\(log.count == 1 ? "" : "s") logged. \(Device.tap) one to change it.").type(13.5, 500, Look.soft)
-            Tall(max: 380) { VStack(spacing: 0) { ForEach(Array(range), id: \.self) { h in row(d, h, log[h], ms.filter { $0.overlap(d.at(h), d.at(h).addingTimeInterval(3600)) > 0 }, nowH) } } }
+            Tall(max: 380, to: d == guy.today ? nowH : nil) { VStack(spacing: 0) { ForEach(Array(range), id: \.self) { h in row(d, h, log[h], ms.filter { $0.overlap(d.at(h), d.at(h).addingTimeInterval(3600)) > 0 }, nowH).id(h) } } }
         }.onChange(of: d) { edit = nil }
     }
     func step(_ n: Int) { guy.viewDay = guy.viewDay.adding(n) }
